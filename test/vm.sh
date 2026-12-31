@@ -1,6 +1,7 @@
 #!/bin/sh
 # Boots the official Debian 13 image with five empty disks, installs xNas the way
 # a user would and runs the end-to-end test, including unplugging a disk and a reboot.
+# XNAS_VM_IMAGE uses another local cloud image, and XNAS_VM_PREPARE runs a script against it first.
 # Needs: qemu-system-x86, qemu-utils, genisoimage, node with playwright. KVM is used if available.
 set -eu
 cd "$(dirname "$0")/.."
@@ -8,7 +9,8 @@ work=${XNAS_WORK:-/tmp/xnas-vm}
 mkdir -p "$work" test/out
 base=https://cloud.debian.org/images/cloud/trixie/latest
 img=debian-13-generic-amd64.qcow2
-if [ ! -f "$work/$img" ]; then
+source=${XNAS_VM_IMAGE:-$work/$img}
+if [ ! -f "$source" ]; then
     curl -fsSL --retry 3 -o "$work/$img.part" "$base/$img"
     want=$(curl -fsSL --retry 3 "$base/SHA512SUMS" | awk -v f="$img" '$2 == f {print $1}')
     [ -n "$want" ] && echo "$want  $work/$img.part" | sha512sum -c - >/dev/null
@@ -16,7 +18,7 @@ if [ ! -f "$work/$img" ]; then
 fi
 [ -f "$work/key" ] || ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 rm -f "$work"/root.qcow2 "$work"/DISK*.qcow2 "$work/qmp"
-qemu-img create -q -f qcow2 -b "$work/$img" -F qcow2 "$work/root.qcow2" 12G
+qemu-img create -q -f qcow2 -b "$source" -F qcow2 "$work/root.qcow2" 12G
 printf 'instance-id: xnas\nlocal-hostname: nas01\n' > "$work/meta-data"
 printf '#cloud-config\ndisable_root: false\nssh_pwauth: false\nusers:\n  - name: root\n    ssh_authorized_keys: ["%s"]\n' "$(cat "$work/key.pub")" > "$work/user-data"
 genisoimage -quiet -output "$work/seed.iso" -volid cidata -joliet -rock "$work/user-data" "$work/meta-data"
@@ -38,13 +40,14 @@ trap 'kill "$(cat "$work/pid")" 2>/dev/null || true' EXIT INT TERM
 ssh="ssh -i $work/key -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 root@127.0.0.1"
 n=0
 until $ssh true 2>/dev/null; do
-    n=$((n + 1)); [ $n -lt 90 ] || { tail -40 "$work/console.log"; exit 1; }
+    n=$((n + 1)); [ $n -lt 150 ] || { tail -40 "$work/console.log"; exit 1; }
     sleep 2
 done
 $ssh 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"'
+[ -z "${XNAS_VM_PREPARE:-}" ] || $ssh 'sh -s' < "$XNAS_VM_PREPARE"
 archive=$(./build.sh amd64)
 $ssh 'tar -xz -C /root' < "$archive"
-$ssh 'cd /root/xnas-*/ && ./install.sh >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }; tail -3 /tmp/install.log; DEBIAN_FRONTEND=noninteractive apt-get install -y -q smbclient curl >/dev/null'
+$ssh 'cd /root/xnas-*/ && XNAS_ANY_OS='"${XNAS_ANY_OS:-}"' XNAS_SKIP_APT='"${XNAS_SKIP_APT:-}"' ./install.sh >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }; tail -3 /tmp/install.log; DEBIAN_FRONTEND=noninteractive apt-get install -y -q smbclient curl >/dev/null'
 $ssh 'dpkg-query -W -f "\${Package} \${Version}\n" samba nfs-kernel-server mergerfs snapraid docker.io docker-compose rclone; systemd-analyze security xnas-web.service --no-pager | tail -1; ps -o rss=,args= -C xnas'
 export XNAS_SH="$ssh sh -s" XNAS_REBOOT=1
 export XNAS_UNPLUG="python3 test/qmp.py $work/qmp unplug DISK1"
@@ -55,7 +58,7 @@ node test/e2e.mjs || code=$?
 $ssh 'journalctl -u xnas-core -u xnas-web -u smbd -u nfs-server -b all --no-pager' > test/out/journal.txt 2>/dev/null || true
 if [ $code = 0 ]; then
     # Updating over a running server and removing it must both leave the data alone.
-    $ssh 'set -e; cd /root/xnas-*/; XNAS_SKIP_APT=1 ./install.sh >/dev/null; systemctl is-active xnas-core xnas-web
+    $ssh 'set -e; cd /root/xnas-*/; XNAS_ANY_OS='"${XNAS_ANY_OS:-}"' XNAS_SKIP_APT=1 ./install.sh >/dev/null; systemctl is-active xnas-core xnas-web
         f=$(find /srv/xnas/disks -name note.txt | head -1); test -n "$f"; ./install.sh --purge
         test ! -e /usr/local/bin/xnas; test ! -e /etc/xnas; test -s "$f"; ! grep -q xnas /etc/samba/smb.conf; echo "update and removal: ok"' || code=1
 fi
