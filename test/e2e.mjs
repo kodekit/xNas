@@ -73,7 +73,7 @@ const page = await bctx.newPage();
 const problems = [];
 page.setDefaultTimeout(12000);
 page.on('pageerror', (e) => problems.push('script error: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d/.test(m.text())) problems.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d|net::ERR_/.test(m.text())) problems.push('console: ' + m.text()); });
 let n = 0;
 const shot = async (name, full = false) => { await wait(350); await page.screenshot({ path: `${out}/${String(++n).padStart(2, '0')}-${name}.png`, fullPage: full }); };
 

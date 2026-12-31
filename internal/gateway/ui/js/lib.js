@@ -131,7 +131,7 @@ export const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // ---- pieces ----
 
 export const button = (label, onclick, o = {}) =>
-  h('button', { type: 'button', class: 'btn ' + (o.kind || ''), onclick, disabled: o.disabled, title: o.title }, o.icon && icon(o.icon), label);
+  h('button', { type: 'button', class: 'btn ' + (o.kind || ''), onclick, disabled: o.disabled, title: o.title, 'aria-label': o['aria-label'] }, o.icon && icon(o.icon), label);
 
 export const iconButton = (name, label, onclick, o = {}) =>
   h('button', { type: 'button', class: 'icon-btn ' + (o.kind || ''), 'aria-label': label, title: label, onclick, disabled: o.disabled }, icon(name));

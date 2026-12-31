@@ -1,4 +1,4 @@
-import { h, get, post, put, card, status, button, select, confirm, notice, empty, toast, guard, bytes, when, table, cell, actions, facts, field, input, radios, fill, add } from '../lib.js';
+import { h, get, post, put, card, status, button, select, confirm, dialog, notice, empty, toast, guard, bytes, when, table, cell, actions, facts, field, input, radios, fill, add } from '../lib.js';
 
 export async function network(ctx) {
   const body = h('div', { class: 'stack' });
