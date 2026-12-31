@@ -33,7 +33,7 @@ cpu=max
 # shellcheck disable=SC2086
 qemu-system-x86_64 -machine q35,accel=$accel -cpu $cpu -smp 3 -m 4096 -display none -serial "file:$work/console.log" \
     -qmp "unix:$work/qmp,server=on,wait=off" -pidfile "$work/pid" -daemonize \
-    -drive "if=virtio,file=$work/root.qcow2,format=qcow2" -drive "if=virtio,file=$work/seed.iso,format=raw,readonly=on" \
+    -drive "if=none,id=root,file=$work/root.qcow2,format=qcow2" -device virtio-blk-pci,drive=root,bootindex=1 -drive "if=virtio,file=$work/seed.iso,format=raw,readonly=on" \
     -device virtio-scsi-pci,id=scsi0 $disks \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8443-:8443 -device virtio-net-pci,netdev=n0
 trap 'kill "$(cat "$work/pid")" 2>/dev/null || true' EXIT INT TERM
