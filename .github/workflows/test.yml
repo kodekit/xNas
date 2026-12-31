@@ -33,7 +33,7 @@ jobs:
         run: |
           sudo chmod 666 /dev/kvm
           sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage >/dev/null
-          npm install --no-save --no-fund --no-audit playwright@1.56.1
+          npm install --no-save --no-fund --no-audit playwright@1.63.0
           npx playwright install --with-deps chromium >/dev/null
       - name: Debian 13 end-to-end test
         env: { XNAS_IMAGE: public.ecr.aws/docker/library/busybox:stable }
