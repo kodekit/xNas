@@ -2,6 +2,7 @@
 # Boots the official Debian 13 image with five empty disks, installs xNas the way
 # a user would and runs the end-to-end test, including unplugging a disk and a reboot.
 # XNAS_VM_IMAGE uses another local cloud image, and XNAS_VM_PREPARE runs a script against it first.
+# XNAS_VM_MEMORY sets the memory in MB. Memory use is sampled every second and summed up at the end.
 # Needs: qemu-system-x86, qemu-utils, genisoimage, node with playwright. KVM is used if available.
 set -eu
 cd "$(dirname "$0")/.."
@@ -31,7 +32,7 @@ accel=tcg
 [ -w /dev/kvm ] && accel=kvm:tcg
 cpu=max
 # shellcheck disable=SC2086
-qemu-system-x86_64 -machine q35,accel=$accel -cpu $cpu -smp 3 -m 4096 -display none -serial "file:$work/console.log" \
+qemu-system-x86_64 -machine q35,accel=$accel -cpu $cpu -smp 3 -m ${XNAS_VM_MEMORY:-4096} -display none -serial "file:$work/console.log" \
     -qmp "unix:$work/qmp,server=on,wait=off" -pidfile "$work/pid" -daemonize \
     -drive "if=none,id=root,file=$work/root.qcow2,format=qcow2" -device virtio-blk-pci,drive=root,bootindex=1 -drive "if=virtio,file=$work/seed.iso,format=raw,readonly=on" \
     -device virtio-scsi-pci,id=scsi0 $disks \
@@ -45,10 +46,13 @@ until $ssh true 2>/dev/null; do
 done
 $ssh 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"'
 [ -z "${XNAS_VM_PREPARE:-}" ] || $ssh 'sh -s' < "$XNAS_VM_PREPARE"
+$ssh 'cat > /root/mem.sh; printf "[Service]\nExecStart=/bin/sh /root/mem.sh sample\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/memsample.service; systemctl daemon-reload; systemctl enable -q --now memsample' < test/mem.sh
+$ssh 'sh /root/mem.sh now "Debian alone"'
 archive=$(./build.sh amd64)
 $ssh 'tar -xz -C /root' < "$archive"
 $ssh 'cd /root/xnas-*/ && XNAS_ANY_OS='"${XNAS_ANY_OS:-}"' XNAS_SKIP_APT='"${XNAS_SKIP_APT:-}"' ./install.sh >/tmp/install.log 2>&1 || { tail -30 /tmp/install.log; exit 1; }; tail -3 /tmp/install.log; DEBIAN_FRONTEND=noninteractive apt-get install -y -q smbclient curl >/dev/null'
 $ssh 'dpkg-query -W -f "\${Package} \${Version}\n" samba nfs-kernel-server mergerfs snapraid docker.io docker-compose rclone; systemd-analyze security xnas-web.service --no-pager | tail -1; ps -o rss=,args= -C xnas'
+$ssh 'sleep 5; sh /root/mem.sh now "xNas installed, idle"'
 export XNAS_SH="$ssh sh -s" XNAS_REBOOT=1
 export XNAS_UNPLUG="python3 test/qmp.py $work/qmp unplug DISK1"
 export XNAS_PLUG="python3 test/qmp.py $work/qmp plug DISK1"
@@ -56,6 +60,7 @@ export XNAS_CLONE="python3 test/qmp.py $work/qmp plug DISK1 IMPOSTOR"
 code=0
 node test/e2e.mjs || code=$?
 $ssh 'journalctl -o short-precise -b all --no-pager' > test/out/journal.txt 2>/dev/null || true
+$ssh 'sh /root/mem.sh now "After the tests and a reboot"; sh /root/mem.sh report' | tee test/out/memory.txt
 if [ $code != 0 ]; then
     grep -E "xnas\[|systemd\[1\]: (srv-xnas|.*xnas)" test/out/journal.txt | grep -v "GET /" | tail -150 || true
 fi

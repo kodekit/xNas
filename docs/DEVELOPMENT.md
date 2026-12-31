@@ -40,7 +40,7 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 go test ./...
 
 - `go test ./...`: validation, identity checks, path handling, authentication, generated files, proxy.
 - `test/local.sh`: a systemd container with loop devices, for quick work on a Linux host with Docker. It cannot unplug a disk or reboot, and skips NFS if the kernel has no server for it.
-- `test/vm.sh`: the official Debian 13 image in QEMU with five disks. It installs the way a user would, then also unplugs a disk, presents a different disk with the same filesystem, reboots, updates and removes xNas.
+- `test/vm.sh`: the official Debian 13 image in QEMU with five disks. It installs the way a user would, then also unplugs a disk, presents a different disk with the same filesystem, reboots, updates and removes xNas. `XNAS_VM_MEMORY=512` tests a small server; GitHub Actions runs both 4096 and 512 MB.
 - `test/e2e.mjs`: the scenarios used by both, with a real browser, SMB client and NFS mount. Results and screenshots go to `test/out`.
 
 ## Decisions that differ from the original specification

@@ -218,6 +218,16 @@ await step('File manager: upload, download, move, copy, delete, restore', async 
   assert.match(sh('cat /tmp/n.txt'), /line two/);
 });
 
+await step('A large file goes in through the browser API and out through SMB unchanged', async () => {
+  // Sized to the disk. In the small virtual machine this is more than its memory.
+  const mb = Math.floor((await views()).Projects.status.free * 0.6 / 1048576);
+  sh(`head -c ${mb}M /dev/urandom > /var/tmp/big`);
+  sh(`curl -skf -T /var/tmp/big -H 'cookie: ${cookie}' 'https://127.0.0.1:8443/api/files/content?root=share:${docs.id}&path=big.bin'`);
+  smb('Documents', 'get big.bin /var/tmp/big.back');
+  sh(`cmp /var/tmp/big /var/tmp/big.back; rm /var/tmp/big /var/tmp/big.back ${disks.Projects.mount}/shares/Documents/big.bin`);
+  console.log(`      ${mb} MB`);
+});
+
 await step('Files outside a share cannot be reached', async () => {
   const root = 'share:' + photos.id, dir = `${disks.Archive.mount}/shares/Photos`;
   sh(`ln -sfn /etc ${dir}/etc-link; ln -sfn /etc/shadow ${dir}/shadow-link`);

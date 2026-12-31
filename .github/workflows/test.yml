@@ -23,6 +23,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: xnas, path: dist/*.tar.gz, retention-days: 30 }
   debian13:
+    name: debian13 (${{ matrix.memory }} MB)
+    strategy:
+      fail-fast: false
+      matrix: { memory: [4096, 512] }
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -36,10 +40,12 @@ jobs:
           npm install --no-save --no-fund --no-audit playwright@1.63.0
           npx playwright install --with-deps chromium >/dev/null
       - name: Debian 13 end-to-end test
-        env: { XNAS_IMAGE: 'mirror.gcr.io/library/busybox:stable public.ecr.aws/docker/library/busybox:stable busybox:stable' }
+        env:
+          XNAS_VM_MEMORY: ${{ matrix.memory }}
+          XNAS_IMAGE: 'mirror.gcr.io/library/busybox:stable public.ecr.aws/docker/library/busybox:stable busybox:stable'
         run: test/vm.sh
       - if: always()
-        run: cat test/out/results.md >> "$GITHUB_STEP_SUMMARY" || true
+        run: cat test/out/results.md test/out/memory.txt >> "$GITHUB_STEP_SUMMARY" || true
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: screenshots, path: test/out, retention-days: 30 }
+        with: { name: 'screenshots-${{ matrix.memory }}', path: test/out, retention-days: 30 }
