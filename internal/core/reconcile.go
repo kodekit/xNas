@@ -39,9 +39,14 @@ func (c *Core) reconcileLocked() {
 	s := c.st.get()
 	rt := runtimeState{Disks: map[string]diskStatus{}, Pools: map[string]poolStatus{}, Shares: map[string]bool{}, Errors: map[string]string{}, At: time.Now()}
 	scan, err := scanBlocks()
+	if err != nil { // a device can vanish while it is being read
+		time.Sleep(500 * time.Millisecond)
+		scan, err = scanBlocks()
+	}
 	if err != nil {
-		rt.Errors["devices"] = err.Error()
-		log.Printf("reconcile: %v", err)
+		// Not knowing is no reason to take working disks down. Try again on the next round.
+		log.Printf("reconcile: cannot list devices, nothing changed: %v", err)
+		return
 	}
 
 	// 1. Disks: identify, then mount.
@@ -148,7 +153,21 @@ func (c *Core) reconcileLocked() {
 		}
 	}
 
-	// 4. Tear down stale mounts, pools before their disks.
+	// 4. Timers for arrays and tasks.
+	if err := c.applyTimers(s); err != nil {
+		rt.Errors["timers"] = err.Error()
+	}
+
+	for id, st := range rt.Disks {
+		if o, ok := prev.Disks[id]; ok && (o.State != st.State || o.Mounted != st.Mounted) {
+			audit("system", "", fmt.Sprintf("disk %s: %s, mounted=%v", s.disk(id).Name, st.State, st.Mounted), nil)
+		}
+	}
+	c.rtMu.Lock()
+	c.rt = rt
+	c.rtMu.Unlock()
+
+	// 5. Tear down stale mounts, pools before their disks.
 	for _, m := range append(stalePools, staleDisks...) {
 		err := stopMount(m)
 		if err == nil {
@@ -163,20 +182,6 @@ func (c *Core) reconcileLocked() {
 		run("umount", "-l", m)
 		log.Printf("detached dead mount %s", m)
 	}
-
-	// 5. Timers for arrays and tasks.
-	if err := c.applyTimers(s); err != nil {
-		rt.Errors["timers"] = err.Error()
-	}
-
-	for id, st := range rt.Disks {
-		if o, ok := prev.Disks[id]; ok && (o.State != st.State || o.Mounted != st.Mounted) {
-			audit("system", "", fmt.Sprintf("disk %s: %s, mounted=%v", s.disk(id).Name, st.State, st.Mounted), nil)
-		}
-	}
-	c.rtMu.Lock()
-	c.rt = rt
-	c.rtMu.Unlock()
 }
 
 // prepareDisk creates the top-level folder for the disk's role.

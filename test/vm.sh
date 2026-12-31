@@ -25,7 +25,7 @@ genisoimage -quiet -output "$work/seed.iso" -volid cidata -joliet -rock "$work/u
 disks=
 for i in 1 2 3 4 5; do
     qemu-img create -q -f qcow2 "$work/DISK$i.qcow2" 1G
-    disks="$disks -drive if=none,id=DISK$i,file=$work/DISK$i.qcow2,format=qcow2 -device scsi-hd,bus=scsi0.0,drive=DISK$i,id=dev-DISK$i,serial=DISK$i"
+    disks="$disks -blockdev driver=qcow2,node-name=DISK$i,file.driver=file,file.filename=$work/DISK$i.qcow2 -device scsi-hd,bus=scsi0.0,drive=DISK$i,id=dev-DISK$i,serial=DISK$i"
 done
 accel=tcg
 [ -w /dev/kvm ] && accel=kvm:tcg
@@ -55,7 +55,10 @@ export XNAS_PLUG="python3 test/qmp.py $work/qmp plug DISK1"
 export XNAS_CLONE="python3 test/qmp.py $work/qmp plug DISK1 IMPOSTOR"
 code=0
 node test/e2e.mjs || code=$?
-$ssh 'journalctl -u xnas-core -u xnas-web -u smbd -u nfs-server -b all --no-pager' > test/out/journal.txt 2>/dev/null || true
+$ssh 'journalctl -o short-precise -b all --no-pager' > test/out/journal.txt 2>/dev/null || true
+if [ $code != 0 ]; then
+    grep -E "xnas\[|systemd\[1\]: (srv-xnas|.*xnas)" test/out/journal.txt | grep -v "GET /" | tail -150 || true
+fi
 if [ $code = 0 ]; then
     # Updating over a running server and removing it must both leave the data alone.
     $ssh 'set -e; cd /root/xnas-*/; XNAS_ANY_OS='"${XNAS_ANY_OS:-}"' XNAS_SKIP_APT=1 ./install.sh >/dev/null; systemctl is-active xnas-core xnas-web
