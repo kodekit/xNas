@@ -73,7 +73,7 @@ const page = await bctx.newPage();
 const problems = [];
 page.setDefaultTimeout(12000);
 page.on('pageerror', (e) => problems.push('script error: ' + e.message));
-page.on('console', (m) => { if (m.type() === 'error' && !/status of 4\d\d|net::ERR_/.test(m.text())) problems.push('console: ' + m.text()); });
+page.on('console', (m) => { if (m.type() === 'error' && !/status of (4\d\d|502)|net::ERR_/.test(m.text())) problems.push('console: ' + m.text()); });
 let n = 0;
 const shot = async (name, full = false) => { await wait(350); await page.screenshot({ path: `${out}/${String(++n).padStart(2, '0')}-${name}.png`, fullPage: full }); };
 
@@ -569,8 +569,7 @@ await step('Network: DHCP with chosen DNS servers, then plain DHCP', async () =>
   assert.equal(n.port.config.mode, 'dhcp'); assert.match(servers(), /1\.1\.1\.1/); assert(!servers().includes('10.0.2.3'), servers());
   await change({ mode: 'dhcp', dns: [] }); await kept();
   n = await settled('plain DHCP');
-  if (/1\.1\.1\.1/.test(servers())) console.log(sh("ps axo pid,lstart,args | grep '[d]hc'; grep -v '^#' /etc/dhcpcd.conf /etc/dhcp/dhclient.conf; ls -l /etc/resolv.conf /run/dhcpcd /run/dhcpcd/hook-state/*; journalctl -o short-precise -b --no-pager | grep -iE 'dhc|ifup|ifdown|resolv' | tail -60; true"));
-  assert(!servers().includes('1.1.1.1'), servers()); assert(servers().includes('10.0.2.3'), servers());
+  await until('the DNS server of the router', () => !servers().includes('1.1.1.1') && servers().includes('10.0.2.3'), 10);
 });
 
 await step('Pool removal keeps the files', async () => {

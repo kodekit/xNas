@@ -1,7 +1,6 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -586,7 +585,6 @@ func (c *Core) setNetwork(r *http.Request, in netReq) (any, error) {
 		return nil, err
 	}
 	s.trial, s.ready, s.err = t, false, ""
-	before, _ := os.ReadFile(resolvConf)
 	go func() {
 		time.Sleep(time.Second) // let the answer reach the browser
 		err := switchNet(name, manager, func() error {
@@ -603,13 +601,6 @@ func (c *Core) setNetwork(r *http.Request, in netReq) (any, error) {
 		}
 		if f, ok := files[resolvConf]; ok && err == nil {
 			err = putFile(resolvConf, f) // last, because stopping a DHCP client rewrites it
-		} else if err == nil && manager == "ifupdown" && in.Mode == "dhcp" {
-			// The client writes the router's servers shortly after it sets the address.
-			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
-				if b, _ := os.ReadFile(resolvConf); len(resolvers()) > 0 && !bytes.Equal(b, before) {
-					break
-				}
-			}
 		}
 		if err != nil {
 			c.undoNetwork(t, "The change did not work, so the previous settings are back: "+err.Error())
