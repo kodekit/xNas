@@ -337,8 +337,15 @@ await step('Broken or edited configuration never replaces a working one', async 
 await step('Docker: container on a share, busy-disk guard, stack, logs', async () => {
   const d = await api('GET', '/docker');
   if (!d.running) return 'skip';
-  const img = process.env.XNAS_IMAGE || 'busybox:stable';
-  await done(await api('POST', '/docker/containers', { name: 'web', image: img, restart: 'unless-stopped', env: ['TZ=UTC'], ports: [], mounts: [{ share: photos.id, path: '', target: '/data', ro: true }] })).catch(async (e) => { throw e; });
+  // Public registries limit shared addresses, so a rate limit (and nothing else) moves on to the next one.
+  const images = (process.env.XNAS_IMAGE || 'busybox:stable').split(' ');
+  let img;
+  for (img of images) {
+    try {
+      await done(await api('POST', '/docker/containers', { name: 'web', image: img, restart: 'unless-stopped', env: ['TZ=UTC'], ports: [], mounts: [{ share: photos.id, path: '', target: '/data', ro: true }] }));
+      break;
+    } catch (e) { if (!/toomanyrequests/.test(e.message) || img === images.at(-1)) throw e; }
+  }
   let c = (await api('GET', '/docker')).containers.find((x) => x.name === 'web');
   assert(c, 'container missing');
   await refused('POST', '/docker/containers', { name: 'bad', image: img, restart: 'no', env: [], ports: [], mounts: [{ share: photos.id, path: '../../..', target: '/', ro: false }] });

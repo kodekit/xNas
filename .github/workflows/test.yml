@@ -36,7 +36,7 @@ jobs:
           npm install --no-save --no-fund --no-audit playwright@1.63.0
           npx playwright install --with-deps chromium >/dev/null
       - name: Debian 13 end-to-end test
-        env: { XNAS_IMAGE: public.ecr.aws/docker/library/busybox:stable }
+        env: { XNAS_IMAGE: 'mirror.gcr.io/library/busybox:stable public.ecr.aws/docker/library/busybox:stable busybox:stable' }
         run: test/vm.sh
       - if: always()
         run: cat test/out/results.md >> "$GITHUB_STEP_SUMMARY" || true
