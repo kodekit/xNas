@@ -1,0 +1,11 @@
+[Unit]
+Description=xNas daily maintenance (configuration backup, recycle bin retention)
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+RandomizedDelaySec=5min
+Unit=xnas-run@daily.service
+
+[Install]
+WantedBy=timers.target

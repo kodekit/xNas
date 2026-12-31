@@ -1,0 +1,8 @@
+[Unit]
+Description=xNas scheduled job %i
+Requires=xnas-core.service
+After=xnas-core.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/xnas run %i

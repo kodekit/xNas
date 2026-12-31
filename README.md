@@ -1,0 +1,51 @@
+# xNas
+
+A self-hosted NAS web server for Debian 13. One program, managed from a browser: disks, pools with parity, SMB and NFS shares, a file manager, a recycle bin, sync tasks and Docker.
+
+## Install
+
+On the Debian 13 server, from a build archive (made by `./build.sh`, or downloaded from a GitHub Actions run under "Artifacts"):
+
+```sh
+tar -xzf xnas-0.1.0-linux-amd64.tar.gz
+cd xnas-0.1.0-linux-amd64
+sudo ./install.sh            # add --minimal to leave out mergerfs, SnapRAID, rclone and Docker
+```
+
+The script installs the needed Debian packages, starts the services and prints an address and a setup code. Open `https://<server>:8443`, accept the self-signed certificate, and create the administrator with that code.
+
+| Task | Command |
+|---|---|
+| Show the setup code again | `sudo xnas setup-code` |
+| Reset an administrator password | `sudo xnas reset-password <name>`, then type the new password |
+| Change the address or port | set `XNAS_LISTEN=:443` in `/etc/default/xnas`, then `sudo systemctl restart xnas-web` |
+| Update | unpack the new archive and run `sudo ./install.sh` |
+| Go back one version | `sudo mv /usr/local/bin/xnas.previous /usr/local/bin/xnas && sudo systemctl restart xnas-core xnas-web` |
+| Remove, keep settings | `sudo ./install.sh --uninstall` |
+| Remove with settings | `sudo ./install.sh --purge` (files on your disks are never touched) |
+| Logs | `journalctl -u xnas-core -u xnas-web` |
+
+To use your own certificate, put `cert.pem` and `key.pem` in `/etc/xnas/tls`, readable by group `xnas`. It is picked up within a minute.
+
+xNas is made for a home or office network. Do not forward port 8443 to the internet; use a VPN such as WireGuard for remote access.
+
+## What protects your data
+
+- A disk is recognised by its filesystem, partition and hardware identity, never by a name such as `sda`. If anything differs, the disk stays offline until you review it.
+- Erasing needs the disk's name typed in, and is refused for the system disk and for any disk in use.
+- If a disk is missing, its shares close. Nothing is written to the empty folder beneath.
+- Samba and mount settings are checked before they replace working ones, and files edited by hand are not overwritten silently.
+- SnapRAID sync stops when unusually many files vanished. xNas never starts a parity recovery by itself.
+- Parity, mirrors and the recycle bin are not backups. Keep a copy elsewhere.
+
+## Limits of this version
+
+- ZFS is not managed. ZFS disks are detected and refused, so they cannot be erased by accident.
+- No Btrfs snapshots or RAID, filesystem repair, SMART self-tests or custom ACLs. Shares use one shared group with per-user read or write access.
+- The network page is read-only.
+- Administrators have full control. Network users can only open SMB shares; they cannot sign in to the website.
+- NFS has no user sign-in: access is by client address, and files deleted over NFS skip the recycle bin.
+- Anyone who may edit Docker stacks effectively has root access to the server.
+- Docker images come from public registries only.
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the design and tests, and [CHANGELOG.md](CHANGELOG.md) for versions.

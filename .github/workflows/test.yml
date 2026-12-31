@@ -1,0 +1,45 @@
+name: test
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, check-latest: true, cache: false }
+      - run: test -z "$(gofmt -l .)" && go vet ./...
+      - run: go test -race ./...
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: shellcheck -S warning install.sh build.sh test/*.sh
+      - run: ./build.sh amd64 && ./build.sh arm64
+      - uses: actions/upload-artifact@v4
+        with: { name: xnas, path: dist/*.tar.gz, retention-days: 30 }
+  debian13:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, check-latest: true, cache: false }
+      - name: Prepare the virtual machine host
+        run: |
+          sudo chmod 666 /dev/kvm
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends qemu-system-x86 qemu-utils genisoimage >/dev/null
+          npm install --no-save --no-fund --no-audit playwright@1.56.1
+          npx playwright install --with-deps chromium >/dev/null
+      - name: Debian 13 end-to-end test
+        env: { XNAS_IMAGE: public.ecr.aws/docker/library/busybox:stable }
+        run: test/vm.sh
+      - if: always()
+        run: cat test/out/results.md >> "$GITHUB_STEP_SUMMARY" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screenshots, path: test/out, retention-days: 30 }

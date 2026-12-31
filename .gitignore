@@ -1,0 +1,5 @@
+dist/
+test/out/
+*.qcow2
+.DS_Store
+node_modules/
