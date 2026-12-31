@@ -45,7 +45,7 @@ until $ssh true 2>/dev/null; do
     sleep 2
 done
 $ssh 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"'
-[ -z "${XNAS_VM_PREPARE:-}" ] || $ssh 'sh -s' < "$XNAS_VM_PREPARE"
+[ -z "${XNAS_VM_PREPARE:-}" ] || { echo "BRANCH='${BRANCH:-}'"; cat "$XNAS_VM_PREPARE"; } | $ssh 'sh -s'
 $ssh 'cat > /root/mem.sh; printf "[Service]\nExecStart=/bin/sh /root/mem.sh sample\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/memsample.service; systemctl daemon-reload; systemctl enable -q --now memsample' < test/mem.sh
 $ssh 'sh /root/mem.sh now "Debian alone"'
 archive=$(./build.sh amd64)

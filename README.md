@@ -25,6 +25,19 @@ The script installs the needed Debian packages, starts the services and prints a
 | Remove with settings | `sudo ./install.sh --purge` (files on your disks are never touched) |
 | Logs | `journalctl -u xnas-core -u xnas-web` |
 
+To build on the server instead of copying an archive to it:
+
+```sh
+sudo apt update && sudo apt install -y git golang-go
+git clone -b claude/project-thread-hgd4mt https://github.com/kodekit/xNas.git
+cd xNas
+GOTOOLCHAIN=go1.27.5 GOTMPDIR=/var/tmp ./build.sh
+cd dist/xnas-0.1.0-linux-amd64
+sudo ./install.sh
+```
+
+`GOTOOLCHAIN` fetches the newer Go that xNas needs, and `GOTMPDIR` keeps the build out of memory. On an ARM server, run `./build.sh arm64` and use that folder.
+
 To use your own certificate, put `cert.pem` and `key.pem` in `/etc/xnas/tls`, readable by group `xnas`. It is picked up within a minute.
 
 xNas is made for a home or office network. Do not forward port 8443 to the internet; use a VPN such as WireGuard for remote access.
