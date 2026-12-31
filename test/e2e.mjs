@@ -31,7 +31,7 @@ async function until(what, fn, s = 30) {
 
 let cookie = '';
 async function call(method, path, body, raw) {
-  const r = await fetch(URL_ + '/api' + path, { method, headers: { cookie, ...(raw || body === undefined ? {} : { 'content-type': 'application/json' }) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body) });
+  const r = await fetch(URL_ + '/api' + path, { method, headers: { cookie, ...(raw || body === undefined ? {} : { 'content-type': 'application/json' }) }, body: raw ? body : body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(120000) });
   const set = r.headers.get('set-cookie');
   if (set) cookie = set.split(';')[0];
   return r;
@@ -516,7 +516,8 @@ await step('Network: a wrong address is undone, also when xNas restarts', async 
   sh('systemd-run -q --on-active=15 systemctl restart xnas-core');
   await change({ ...wrong, seconds: 600 });
   await until('loss of the connection', async () => !(await answers().catch(() => false)), 10);
-  s = await settled('the old address after a restart');
+  await until('sign-in after the restart', async () => (await answers()) && (await call('POST', '/login', { name: 'admin', password: PW })).ok, 90);
+  s = await until('the old address after a restart', async () => { const x = await net(); return x.error && x; }, 60);
   assert.match(s.error, /restarted/); assert.equal(s.port.config.mode, 'dhcp');
   assert.match(sh('getent hosts deb.debian.org'), /debian/);
 });
@@ -524,6 +525,9 @@ await step('Network: a wrong address is undone, also when xNas restarts', async 
 await step('Network: fixed address and DNS servers, set in the browser', async () => {
   if (!XNAS_REBOOT) return 'skip';
   await page.goto(URL_ + '/network');
+  await page.getByLabel('Name', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill(PW);
+  await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('button', { name: 'Edit ' + port }).click();
   const d = page.locator('dialog');
   await d.getByText('Fixed address', { exact: true }).click();

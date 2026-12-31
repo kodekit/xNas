@@ -47,9 +47,12 @@ done
 $ssh 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"'
 if [ "${XNAS_VM_NETWORK:-}" = ifupdown ]; then
     # The cloud image uses netplan. Switch to what the Debian installer sets up on a server.
+    boot=$($ssh 'cat /proc/sys/kernel/random/boot_id')
     $ssh 'sh -s' < test/ifupdown.sh
-    sleep 8
-    until $ssh true 2>/dev/null; do n=$((n + 1)); [ $n -lt 200 ] || { tail -40 "$work/console.log"; exit 1; }; sleep 2; done
+    until now=$($ssh 'cat /proc/sys/kernel/random/boot_id' 2>/dev/null) && [ "$now" != "$boot" ]; do
+        n=$((n + 1)); [ $n -lt 200 ] || { tail -40 "$work/console.log"; exit 1; }
+        sleep 2
+    done
     $ssh 'ps -eo args | grep [d]hcpcd | head -2; grep "^iface" /etc/network/interfaces; systemctl is-active systemd-networkd || true'
 fi
 [ -z "${XNAS_VM_PREPARE:-}" ] || { echo "BRANCH='${BRANCH:-}'"; cat "$XNAS_VM_PREPARE"; } | $ssh 'sh -s'
