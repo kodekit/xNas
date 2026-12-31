@@ -115,7 +115,7 @@ await step('The system disk and busy disks cannot be erased', async () => {
   for (const d of busy.slice(0, 3)) await refused('POST', '/disks/format', { path: d.path, print: d.print, confirm: d.confirm, fstype: 'ext4', name: 'X', role: 'standalone' }, /refusing/);
 });
 
-const spare = async () => (await api('GET', '/disks')).devices.filter((d) => !d.blockers?.length && d.size < 5e9 && d.size > 1e8).sort((a, b) => a.name.localeCompare(b.name));
+const spare = async () => (await api('GET', '/disks')).devices.filter((d) => !d.blockers?.length && d.size < 5e9 && d.size > 1e8).sort((a, b) => (a.serial || a.name).localeCompare(b.serial || b.name)); // names such as sda change between boots
 const format = async (d, name, fstype, role) => done(await api('POST', '/disks/format', { path: d.path, print: d.print, confirm: d.confirm, fstype, name, role }));
 
 await step('Prepare an independent ext4 disk in the browser', async () => {

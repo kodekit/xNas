@@ -60,7 +60,7 @@ export XNAS_CLONE="python3 test/qmp.py $work/qmp plug DISK1 IMPOSTOR"
 code=0
 node test/e2e.mjs || code=$?
 $ssh 'journalctl -o short-precise -b all --no-pager' > test/out/journal.txt 2>/dev/null || true
-$ssh 'sh /root/mem.sh now "After the tests and a reboot"; sh /root/mem.sh report' | tee test/out/memory.txt
+$ssh 'sh /root/mem.sh now "After the tests and a reboot"; sh /root/mem.sh report; systemctl stop docker.socket docker containerd; sleep 2; sh /root/mem.sh now "The same without Docker"' | tee test/out/memory.txt
 if [ $code != 0 ]; then
     grep -E "xnas\[|systemd\[1\]: (srv-xnas|.*xnas)" test/out/journal.txt | grep -v "GET /" | tail -150 || true
 fi
