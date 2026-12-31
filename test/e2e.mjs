@@ -569,6 +569,7 @@ await step('Network: DHCP with chosen DNS servers, then plain DHCP', async () =>
   assert.equal(n.port.config.mode, 'dhcp'); assert.match(servers(), /1\.1\.1\.1/); assert(!servers().includes('10.0.2.3'), servers());
   await change({ mode: 'dhcp', dns: [] }); await kept();
   n = await settled('plain DHCP');
+  if (/1\.1\.1\.1/.test(servers())) console.log(sh("ps axo pid,lstart,args | grep '[d]hc'; grep -v '^#' /etc/dhcpcd.conf /etc/dhcp/dhclient.conf; ls -l /etc/resolv.conf /run/dhcpcd /run/dhcpcd/hook-state/*; journalctl -o short-precise -b --no-pager | grep -iE 'dhc|ifup|ifdown|resolv' | tail -60; true"));
   assert(!servers().includes('1.1.1.1'), servers()); assert(servers().includes('10.0.2.3'), servers());
 });
 
