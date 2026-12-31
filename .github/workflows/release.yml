@@ -1,0 +1,35 @@
+# When the owner publishes a release on GitHub, this builds the archives from the
+# tagged commit, attaches them, and checks that anyone can download them.
+name: release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, check-latest: true, cache: false }
+      - run: go test ./...
+      - name: Build
+        run: |
+          ./build.sh amd64
+          ./build.sh arm64
+          test "$TAG" = "v$(dist/xnas-*-linux-amd64/xnas version)" || { echo "the tag $TAG does not match the version in the code"; exit 1; }
+          cd dist && sha256sum ./*.tar.gz | sed 's| \./| |' > SHA256SUMS && cat SHA256SUMS
+      - name: Attach
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release upload "$TAG" dist/*.tar.gz dist/SHA256SUMS --clobber --repo "$REPO"
+      - name: Download without signing in
+        run: |
+          mkdir /tmp/check && cd /tmp/check
+          url="https://github.com/$REPO/releases/download/$TAG"
+          for f in $(awk '{print $2}' "$GITHUB_WORKSPACE/dist/SHA256SUMS") SHA256SUMS; do wget -q --tries=5 --waitretry=5 --retry-on-http-error=404 "$url/$f"; done
+          sha256sum -c SHA256SUMS

@@ -56,4 +56,4 @@ docker run --rm -v "$PWD:/src" -w /src golang:1.27 go test ./...
 
 1. Change `Version` in `internal/core/core.go` and add a `CHANGELOG.md` entry.
 2. Push the version's branch and wait for both workflow jobs.
-3. The `xnas` artifact of that run holds the archives for amd64 and arm64.
+3. Publish a release on GitHub with the tag `v<version>` on that branch. The `release` workflow builds the amd64 and arm64 archives, attaches them with checksums and checks the public download.

@@ -10,5 +10,7 @@ git clone -q --depth 1 -b "$BRANCH" https://github.com/kodekit/xNas.git
 cd xNas
 start=$(date +%s)
 GOTOOLCHAIN=go1.27.5 GOTMPDIR=/var/tmp ./build.sh
-echo "built from source in $(($(date +%s) - start)) s: xnas $(dist/xnas-*-linux-amd64/xnas version), $(du -sm /root/go /root/.cache/go-build | awk '{s+=$1} END {print s}') MB of build files"
+echo "built from source in $(($(date +%s) - start)) s: $(du -sm /root/go /root/.cache/go-build | awk '{s+=$1} END {print s}') MB of build files"
+cd dist/xnas-*-linux-amd64
+./xnas version
 cd /; rm -rf /var/tmp/xNas /root/.cache/go-build; chmod -R u+w /root/go; rm -rf /root/go

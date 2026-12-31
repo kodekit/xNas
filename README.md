@@ -4,9 +4,12 @@ A self-hosted NAS web server for Debian 13. One program, managed from a browser:
 
 ## Install
 
-On the Debian 13 server, from a build archive (made by `./build.sh`, or downloaded from a GitHub Actions run under "Artifacts"):
+In a shell on the Debian 13 server:
 
 ```sh
+wget https://github.com/kodekit/xNas/releases/download/v0.1.0/xnas-0.1.0-linux-amd64.tar.gz
+wget https://github.com/kodekit/xNas/releases/download/v0.1.0/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 tar -xzf xnas-0.1.0-linux-amd64.tar.gz
 cd xnas-0.1.0-linux-amd64
 sudo ./install.sh            # add --minimal to leave out mergerfs, SnapRAID, rclone and Docker
@@ -25,18 +28,18 @@ The script installs the needed Debian packages, starts the services and prints a
 | Remove with settings | `sudo ./install.sh --purge` (files on your disks are never touched) |
 | Logs | `journalctl -u xnas-core -u xnas-web` |
 
-To build on the server instead of copying an archive to it:
+For an ARM server, use `arm64` instead of `amd64`. To build on the server instead of downloading an archive:
 
 ```sh
 sudo apt update && sudo apt install -y git golang-go
 git clone -b claude/project-thread-hgd4mt https://github.com/kodekit/xNas.git
 cd xNas
-GOTOOLCHAIN=go1.27.5 GOTMPDIR=/var/tmp ./build.sh
+GOTOOLCHAIN=go1.27.5 GOTMPDIR=/var/tmp ./build.sh amd64
 cd dist/xnas-0.1.0-linux-amd64
 sudo ./install.sh
 ```
 
-`GOTOOLCHAIN` fetches the newer Go that xNas needs, and `GOTMPDIR` keeps the build out of memory. On an ARM server, run `./build.sh arm64` and use that folder.
+`GOTOOLCHAIN` fetches the newer Go that xNas needs, and `GOTMPDIR` keeps the build out of memory.
 
 To use your own certificate, put `cert.pem` and `key.pem` in `/etc/xnas/tls`, readable by group `xnas`. It is picked up within a minute.
 
