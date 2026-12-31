@@ -19,7 +19,7 @@ export default async function (ctx) {
   const cur = places.find((p) => p.url === ctx.path[0]) || (ctx.path[0] && ctx.path[0] !== 'volumes' ? null : places.find((p) => p.online));
   const tabs = h('div', { class: 'tabs' }, h('a', { href: '/files', 'aria-current': vols ? undefined : 'page' }, 'Shares'), dk.running && h('a', { href: '/files/volumes', 'aria-current': vols ? 'page' : undefined }, 'Docker volumes'));
   ctx.root.classList.add('full');
-  add(ctx.root, ctx.head('Files', vols ? 'Docker volumes are read-only here' : 'Browse and manage files in your shares'), tabs);
+  add(ctx.root, ctx.head('Files', vols ? 'Docker volumes are read-only here' : 'Browse and manage files in your shares', cur?.share && cur.online && button('Deleted files', () => ctx.go('/deleted/' + cur.share.id), { icon: 'trash' })), tabs);
   if (!places.length) { add(ctx.root, card('', {}, empty(vols ? 'No volumes' : 'No shares yet', vols ? '' : 'Create a share to store files.', !vols && h('a', { class: 'btn primary', href: '/shares' }, 'Create a share')))); return; }
   if (!cur || !cur.online) { add(ctx.root, notice('warn', cur ? `${cur.name} is offline because its disk is not available.` : 'That location does not exist.'), h('a', { href: '/files' }, 'Show all shares')); return; }
 
@@ -118,8 +118,8 @@ export default async function (ctx) {
   async function remove() {
     const n = chosen.size, what = n === 1 ? picked()[0].name : plural(n, 'item'), keep = cur.share.bin.enabled;
     const purge = async () => { const j = await post('/files/delete', { root, paths: pathsOf(), purge: true }); follow(j, reload); };
-    if (!keep) return confirm(`Delete ${what} permanently?`, 'This share has no recycle bin. This cannot be undone.', 'Delete permanently', true, purge);
-    if (await confirm(`Delete ${what}?`, `You can restore it from the recycle bin for ${plural(cur.share.bin.days, 'day')}.`, 'Delete', true, () => post('/files/delete', { root, paths: pathsOf() }))) { toast('Moved to the recycle bin'); chosen.clear(); reload(); }
+    if (!keep) return confirm(`Delete ${what} permanently?`, 'This share does not keep deleted files. This cannot be undone.', 'Delete permanently', true, purge);
+    if (await confirm(`Delete ${what}?`, `It stays in the hidden .recycle folder of this share for ${plural(cur.share.bin.days, 'day')}.`, 'Delete', true, () => post('/files/delete', { root, paths: pathsOf() }))) { toast('Moved to deleted files'); chosen.clear(); reload(); }
   }
 
   async function transfer(move) {

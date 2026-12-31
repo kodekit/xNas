@@ -13,7 +13,7 @@ export default async function (ctx) {
       !state.mergerfs && notice('warn', 'mergerfs is not installed. Run ', h('code', {}, 'sudo apt install mergerfs snapraid'), ' to use pools.'),
       ...(state.pools.length ? state.pools.map((p) => pool(p, state, load)) : [card('', {}, empty('No pools', 'A pool shows several data disks as one folder tree. It is optional: independent disks work without one. Set up disks with the pool data role first.', h('a', { class: 'btn', href: '/disks' }, 'Go to disks')))]));
   };
-  add(ctx.root, ctx.head('Pools and parity', 'mergerfs combines disks. SnapRAID protects them. They are configured separately.', createBtn), body);
+  add(ctx.root, ctx.head('Pools', 'mergerfs combines disks. SnapRAID protects them. They are configured separately.', createBtn), body);
   await load();
   ctx.every(8000, () => { if (!document.querySelector('dialog, .menu')) load().catch(() => {}); });
 }

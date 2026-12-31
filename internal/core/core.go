@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-var Version = "0.1.0"
+var Version = "0.1.1"
 
 const (
 	stateDir   = "/var/lib/xnas"
@@ -32,7 +32,8 @@ const (
 	unitDir    = "/etc/systemd/system"
 	SocketPath = "/run/xnas/core.sock"
 	shareUser  = "xnas-share"
-	binDir     = ".xnas-bin"
+	binDir     = ".recycle"
+	oldBinDir  = ".xnas-bin" // xNas 0.1.0
 )
 
 type Core struct {
@@ -50,6 +51,7 @@ type Core struct {
 	rt   runtimeState
 
 	uid, gid int // xnas-share
+	net      netState
 
 	smartMu sync.Mutex
 	smart   map[string]*smartInfo
@@ -134,7 +136,13 @@ func Run(ctx context.Context) error {
 	}
 
 	go c.met.loop(ctx)
+	c.resumeNetwork(ctx)
 	c.reconcile()
+	go func() {
+		if err := c.eachShare(ctx, (*area).upgradeBin); err != nil {
+			log.Printf("deleted files of an earlier version: %v", err)
+		}
+	}()
 	go c.reconcileLoop(ctx)
 	go c.watchDevices(ctx)
 	go c.smartLoop(ctx)

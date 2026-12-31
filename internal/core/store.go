@@ -295,7 +295,7 @@ func cleanDir(p string) (string, error) {
 		return "", errors.New("the folder path contains characters that are not supported")
 	}
 	for _, part := range strings.Split(c, "/") {
-		if part == binDir || strings.HasSuffix(part, " ") || strings.HasPrefix(part, " ") {
+		if isBin(part) || strings.HasSuffix(part, " ") || strings.HasPrefix(part, " ") {
 			return "", errors.New("the folder path is not supported")
 		}
 	}

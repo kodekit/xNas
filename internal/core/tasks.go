@@ -312,14 +312,14 @@ func (c *Core) transferTask(ctx context.Context, j *Job, s *State, t *Task, dry 
 		}
 		names, _ := f.Readdirnames(-1)
 		f.Close()
-		if len(slices.DeleteFunc(names, func(n string) bool { return n == binDir })) == 0 {
+		if len(slices.DeleteFunc(names, func(n string) bool { return isBin(n) })) == 0 {
 			return errors.New("the source is empty; a mirror would delete everything in the destination")
 		}
 	}
 	o := c.syncOpts(-1)
 	o.stream = j
 	if t.Tool == "rsync" {
-		args := []string{"-rlt", "--safe-links", "--omit-dir-times", "--chmod=D2770,F660", "--partial-dir=.rsync-partial", "--exclude=/" + binDir, "--exclude=.xnas-upload-*", "--info=progress2,stats1", "--no-inc-recursive", "--timeout=300"}
+		args := []string{"-rlt", "--safe-links", "--omit-dir-times", "--chmod=D2770,F660", "--partial-dir=.rsync-partial", "--exclude=/" + binDir, "--exclude=/" + oldBinDir, "--exclude=.xnas-upload-*", "--info=progress2,stats1", "--no-inc-recursive", "--timeout=300"}
 		if t.Mirror {
 			args = append(args, "--delete-delay", "--max-delete=10000")
 		}
@@ -336,7 +336,7 @@ func (c *Core) transferTask(ctx context.Context, j *Job, s *State, t *Task, dry 
 	if t.Mirror {
 		verb = "sync"
 	}
-	args := []string{verb, "--config", rcloneConf, "--exclude", "/" + binDir + "/**", "--exclude", ".xnas-upload-*", "--stats", "2s", "--stats-one-line", "-v", "--max-delete", "10000", "--skip-links"}
+	args := []string{verb, "--config", rcloneConf, "--exclude", "/" + binDir + "/**", "--exclude", "/" + oldBinDir + "/**", "--exclude", ".xnas-upload-*", "--stats", "2s", "--stats-one-line", "-v", "--max-delete", "10000", "--skip-links"}
 	if dry {
 		args = append(args, "--dry-run")
 	}

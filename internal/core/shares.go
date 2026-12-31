@@ -73,15 +73,16 @@ func smbConfig(s *State, live map[string]bool) string {
    force directory mode = 2770
    veto files = /%s/.xnas-upload-*/
    vfs objects = %s
-`, sh.Name, sh.Desc, s.sharePath(sh), strings.Join(all, " "), strings.Join(rw, " "), shareUser, binDir, vfs)
+`, sh.Name, sh.Desc, s.sharePath(sh), strings.Join(all, " "), strings.Join(rw, " "), shareUser, oldBinDir, vfs)
 		if sh.Bin.Enabled {
-			fmt.Fprintf(&b, `   recycle:repository = %s/smb/%%U
+			fmt.Fprintf(&b, `   recycle:repository = %s/%%U
+   recycle:exclude_dir = %s
    recycle:directory_mode = 2770
    recycle:keeptree = yes
    recycle:versions = yes
    recycle:touch = yes
    recycle:exclude = %s
-`, binDir, strings.Join(sh.Bin.Exclude, ", "))
+`, binDir, binDir, strings.Join(sh.Bin.Exclude, ", "))
 		}
 	}
 	return b.String()

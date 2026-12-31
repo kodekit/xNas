@@ -45,6 +45,13 @@ until $ssh true 2>/dev/null; do
     sleep 2
 done
 $ssh 'cloud-init status --wait >/dev/null; . /etc/os-release; echo "$PRETTY_NAME, kernel $(uname -r)"'
+if [ "${XNAS_VM_NETWORK:-}" = ifupdown ]; then
+    # The cloud image uses netplan. Switch to what the Debian installer sets up on a server.
+    $ssh 'sh -s' < test/ifupdown.sh
+    sleep 8
+    until $ssh true 2>/dev/null; do n=$((n + 1)); [ $n -lt 200 ] || { tail -40 "$work/console.log"; exit 1; }; sleep 2; done
+    $ssh 'ps -eo args | grep [d]hcpcd | head -2; grep "^iface" /etc/network/interfaces; systemctl is-active systemd-networkd || true'
+fi
 [ -z "${XNAS_VM_PREPARE:-}" ] || { echo "BRANCH='${BRANCH:-}'"; cat "$XNAS_VM_PREPARE"; } | $ssh 'sh -s'
 $ssh 'cat > /root/mem.sh; printf "[Service]\nExecStart=/bin/sh /root/mem.sh sample\n[Install]\nWantedBy=multi-user.target\n" > /etc/systemd/system/memsample.service; systemctl daemon-reload; systemctl enable -q --now memsample' < test/mem.sh
 $ssh 'sh /root/mem.sh now "Debian alone"'

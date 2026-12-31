@@ -172,18 +172,25 @@ await step('SMB: read, write, permissions and no guest access', async () => {
   assert(fails('smbclient -N -L //127.0.0.1 | grep -q Photos'), 'anonymous users can list shares');
 });
 
-await step('Recycle bin: SMB deletes are kept, listed and restored', async () => {
+await step('Deleted files: kept in a hidden folder of the share, listed and restored', async () => {
   smb('Photos', 'cd 2026\\May; del a.txt; del x.tmp');
+  const inside = `/bin/${photos.id}?path=maria/2026/May`;
   let b = await api('GET', '/bin/' + photos.id);
-  assert.deepEqual(b.items.map((i) => [i.path, i.by, i.via]), [['2026/May/a.txt', 'maria', 'SMB']], 'excluded patterns must not be kept');
-  assert(!smb('Photos', 'ls').includes('.xnas-bin'), 'the bin is visible over SMB');
+  assert.deepEqual(b.items.map((i) => [i.path, i.by, i.dir]), [['2026', 'maria', true]]);
+  b = await api('GET', inside);
+  assert.deepEqual(b.items.map((i) => i.path), ['2026/May/a.txt'], 'excluded patterns must not be kept');
+  assert.match(smb('Photos', 'ls'), /\.recycle +DH/, 'the folder must be there, and hidden');
+  assert.match(smb('Photos', 'cd .recycle\\maria\\2026\\May; ls'), /a\.txt/);
   const r = await api('POST', `/bin/${photos.id}/restore`, { items: [b.items[0].id] });
   assert.equal(r.restored, 1);
   assert.equal(sh(`cat ${disks.Archive.mount}/shares/Photos/2026/May/a.txt`), 'hello from smb');
   smb('Photos', 'cd 2026\\May; del a.txt; put /tmp/a.txt a.txt; del a.txt');
-  b = await api('GET', '/bin/' + photos.id);
+  b = await api('GET', inside);
   assert.equal(b.count, 2, 'versions with the same name are kept');
-  await api('POST', `/bin/${photos.id}/purge`, { items: b.items.map((i) => i.id) });
+  smb('Photos', 'cd .recycle\\maria\\2026\\May; del a.txt');
+  assert.equal((await api('GET', inside)).count, 1, 'deleting inside the folder is final');
+  await refused('GET', `/bin/${photos.id}?path=../..`, undefined, /invalid/);
+  await api('POST', `/bin/${photos.id}/purge`, { items: ['maria/2026'] });
   assert.equal((await api('GET', '/bin/' + photos.id)).count, 0);
 });
 
@@ -214,6 +221,9 @@ await step('File manager: upload, download, move, copy, delete, restore', async 
   assert.equal(b.items[0].path, 'Trips'); assert.equal(b.items[0].by, 'admin');
   await api('POST', `/bin/${photos.id}/restore`, { items: [b.items[0].id] });
   assert.deepEqual(await list(root, 'Trips/Rome'), ['one.bin']);
+  await put(root, 'gone.txt', 'x'); await api('POST', '/files/delete', { root, paths: ['gone.txt'] });
+  smb('Photos', 'cd .recycle\\admin; del gone.txt');
+  assert.equal((await api('GET', '/bin/' + photos.id)).count, 0, 'a file deleted from the folder of another user came back as deleted');
   smb('Photos', 'cd Trips; get note.txt /tmp/n.txt');
   assert.match(sh('cat /tmp/n.txt'), /line two/);
 });
@@ -271,13 +281,13 @@ await step('Pool with parity from two data disks and one parity disk', async () 
   assert(fails(`grep -q '${pools[0].mount}' /etc/xnas/snapraid/${arrayId}.conf`), 'SnapRAID must use the real disks');
 });
 
-await step('Pool recycle bin stays on the disk that holds the file', async () => {
-  const where = () => sh(`cd /srv/xnas/disks; find . -name 'film-0.bin' -o -name 'item' | cut -d/ -f2`);
+await step('Files deleted from a pool stay on their disk', async () => {
+  const where = () => sh(`cd /srv/xnas/disks; find . -name 'film-0.bin' | cut -d/ -f2`);
   const before = where();
   smb('Media', 'cd Films; del film-0.bin');
   assert.equal(where(), before, 'the delete moved data to another disk');
   const b = await api('GET', '/bin/' + media.id);
-  assert.equal(b.items[0].path, 'Films/film-0.bin');
+  assert.equal(b.items[0].path, 'Films');
   await api('POST', `/bin/${media.id}/restore`, { items: [b.items[0].id] });
   assert.equal(where(), before);
 });
@@ -378,7 +388,7 @@ await step('Docker: container on a share, busy-disk guard, stack, logs', async (
 });
 
 const tour = async (prefix) => {
-  for (const [path, name, ready] of [['/', 'dashboard', 'Recent jobs'], ['/disks', 'disks', 'Your disks'], ['/pools', 'pools', 'Parity protection'], ['/files/' + photos.id, 'files', 'Trips'], ['/shares', 'shares', 'Photos'], ['/bin/' + photos.id, 'recycle-bin', 'Size'], ['/sync', 'sync', 'Photos to projects'], ['/users', 'users', 'maria'], ['/network', 'network', 'Gateway'], ['/logs', 'logs', 'Action'], ['/settings', 'settings', 'Configuration backup']]) {
+  for (const [path, name, ready] of [['/', 'dashboard', 'Recent jobs'], ['/disks', 'disks', 'Your disks'], ['/pools', 'pools', 'Parity protection'], ['/files/' + photos.id, 'files', 'Trips'], ['/shares', 'shares', 'Photos'], ['/deleted/' + photos.id + '/maria/2026', 'deleted-files', 'plan.txt'], ['/sync', 'sync', 'Photos to projects'], ['/users', 'users', 'maria'], ['/network', 'network', 'Gateway'], ['/logs', 'logs', 'Action'], ['/settings', 'settings', 'Configuration backup']]) {
     await page.goto(URL_ + path);
     await page.getByText(ready).first().waitFor({ state: 'attached' });
     const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -412,10 +422,17 @@ await step('Browser flows: share, upload, delete, search', async () => {
   await page.locator('.toolbar').getByRole('button', { name: 'Delete' }).click();
   await page.locator('dialog').getByRole('button', { name: 'Delete' }).click();
   await page.locator('[data-name="one.txt"]').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Deleted files' }).click();
+  await page.getByLabel('Select one.txt').check();
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await page.getByText('No deleted files').waitFor();
+  await page.getByRole('button', { name: 'Back to files' }).click();
+  await page.locator('[data-name="one.txt"]').waitFor();
   await page.keyboard.press('Control+k');
-  await page.getByLabel('Go to', { exact: true }).last().fill('recyc');
+  await page.getByLabel('Go to', { exact: true }).last().fill('pools');
   await page.keyboard.press('Enter');
-  await page.getByRole('heading', { name: 'Recycle bin' }).waitFor();
+  await page.getByRole('heading', { name: 'Pools' }).waitFor();
+  assert.equal(await page.locator('.side').getByText('Recycle bin').count(), 0);
 });
 
 await step('Missing disk: shares close and nothing beneath is exposed', async () => {
@@ -476,9 +493,60 @@ await step('Backup, damage, restore', async () => {
   smb('Photos', 'ls'); // existing passwords keep working
 });
 
+let port;
+const net = async () => { const n = await api('GET', '/network'); return { ...n, port: n.interfaces.find((i) => i.name === port) }; };
+const answers = async () => (await fetch(URL_ + '/api/session', { headers: { cookie }, signal: AbortSignal.timeout(3000) })).ok;
+const change = async (cfg) => { await api('PUT', '/network/' + port, cfg); await wait(3000); };
+const settled = (what) => until(what, async () => (await answers()) && !(await api('GET', '/pulse')).network && (await net()), 90);
+const waiting = () => until('the question', async () => (await answers()) && (await api('GET', '/pulse')).network, 60);
+const kept = async () => { await waiting(); await api('POST', '/network/keep'); };
+await step('Network: a wrong address is undone, also when xNas restarts', async () => {
+  const n = await api('GET', '/network');
+  const p = n.interfaces.find((i) => i.editable);
+  if (!XNAS_REBOOT) { await page.goto(URL_ + '/network'); await page.getByText('This is a container').first().waitFor(); assert(!p && /container/.test(n.interfaces[0].why), 'a container has no network of its own to edit'); return 'skip'; }
+  port = p.name;
+  assert.equal(p.config.mode, 'dhcp');
+  const wrong = { mode: 'static', address: '10.0.2.77/24', gateway: '10.0.2.2', dns: ['10.0.2.3'] };
+  await refused('PUT', '/network/' + port, { ...wrong, gateway: '10.9.9.9' }, /gateway/);
+  await refused('PUT', '/network/lo', wrong);
+  await change({ ...wrong, seconds: 20 });
+  assert(!(await answers().catch(() => false)), 'the address did not change');
+  let s = await settled('the old address');
+  assert.match(s.error, /Nobody confirmed/); assert.equal(s.port.config.mode, 'dhcp'); assert.deepEqual(s.port.addrs.filter((a) => a.includes('.')), p.addrs.filter((a) => a.includes('.')));
+  sh('systemd-run -q --on-active=15 systemctl restart xnas-core');
+  await change({ ...wrong, seconds: 600 });
+  await until('loss of the connection', async () => !(await answers().catch(() => false)), 10);
+  s = await settled('the old address after a restart');
+  assert.match(s.error, /restarted/); assert.equal(s.port.config.mode, 'dhcp');
+  assert.match(sh('getent hosts deb.debian.org'), /debian/);
+});
+
+await step('Network: fixed address and DNS servers, set in the browser', async () => {
+  if (!XNAS_REBOOT) return 'skip';
+  await page.goto(URL_ + '/network');
+  await page.getByRole('button', { name: 'Edit ' + port }).click();
+  const d = page.locator('dialog');
+  await d.getByText('Fixed address', { exact: true }).click();
+  assert.equal(await d.getByLabel('Gateway').inputValue(), '10.0.2.2');
+  await d.getByLabel('DNS servers').fill('10.0.2.3, 1.1.1.1');
+  await shot('network-edit');
+  await d.getByRole('button', { name: 'Apply' }).click();
+  await page.getByRole('button', { name: 'Keep settings' }).waitFor({ timeout: 60000 });
+  await shot('network-keep');
+  await page.getByRole('button', { name: 'Keep settings' }).click();
+  await page.getByText('Network settings kept').waitFor();
+  const n = await settled('the fixed address');
+  assert.equal(n.port.config.mode, 'static'); assert.deepEqual(n.port.config.dns, ['10.0.2.3', '1.1.1.1']); assert.equal(n.port.config.address, '10.0.2.15/24');
+  assert.match(sh('getent hosts deb.debian.org'), /debian/);
+});
+
 await step('Core restart and full reboot bring everything back', async () => {
+  // Files deleted with xNas 0.1.0 move to the new folder.
+  sh(`cd ${disks.Projects.mount}/shares/Documents; mkdir -p .xnas-bin/smb/maria/Old; echo old > .xnas-bin/smb/maria/Old/x.txt`);
   sh('systemctl restart xnas-core');
   await until('core', async () => (await call('POST', '/login', { name: 'admin', password: PW })).ok);
+  await until('the upgrade', async () => (await api('GET', `/bin/${docs.id}?path=maria/Old`)).count === 1);
+  assert(fails(`test -e ${disks.Projects.mount}/shares/Documents/.xnas-bin`));
   if (!XNAS_REBOOT) return;
   try { sh('systemctl reboot'); } catch { /* connection closes */ }
   await wait(5000);
@@ -486,6 +554,18 @@ await step('Core restart and full reboot bring everything back', async () => {
   await until('shares', async () => (await api('GET', '/shares')).shares.every((s) => s.online), 60);
   await until('SMB', () => smb('Media', 'ls').includes('Films') && smb('Photos', 'ls').includes('Trips'), 60);
   assert.equal(sh('systemctl --failed --no-legend --plain | grep -i xnas || true'), '');
+});
+
+await step('Network: DHCP with chosen DNS servers, then plain DHCP', async () => {
+  if (!XNAS_REBOOT) return 'skip';
+  assert.equal((await net()).port.config.mode, 'static', 'the fixed address did not survive the reboot');
+  const servers = () => sh('cat /etc/resolv.conf; resolvectl dns 2>/dev/null || true');
+  await change({ mode: 'dhcp', dns: ['1.1.1.1'] }); await kept();
+  let n = await settled('DHCP');
+  assert.equal(n.port.config.mode, 'dhcp'); assert.match(servers(), /1\.1\.1\.1/); assert(!servers().includes('10.0.2.3'), servers());
+  await change({ mode: 'dhcp', dns: [] }); await kept();
+  n = await settled('plain DHCP');
+  assert(!servers().includes('1.1.1.1'), servers()); assert(servers().includes('10.0.2.3'), servers());
 });
 
 await step('Pool removal keeps the files', async () => {

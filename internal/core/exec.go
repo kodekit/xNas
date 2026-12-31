@@ -23,6 +23,7 @@ var allowed = map[string]bool{
 	"testparm": true, "smbcontrol": true, "smbpasswd": true, "smbstatus": true, "exportfs": true,
 	"useradd": true, "userdel": true, "usermod": true,
 	"mergerfs": true, "snapraid": true, "rsync": true, "rclone": true, "ssh-keygen": true,
+	"systemd-run": true, "systemd-detect-virt": true, "ifup": true, "ifdown": true, "ip": true, "networkctl": true,
 	"docker": true, "docker-compose": true,
 }
 

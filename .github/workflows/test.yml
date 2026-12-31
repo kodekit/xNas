@@ -26,9 +26,12 @@ jobs:
     name: debian13 (${{ matrix.memory }} MB)
     strategy:
       fail-fast: false
-      matrix: { memory: [4096, 512] }
+      matrix:
+        include:
+          - { memory: 4096, network: networkd }
+          - { memory: 512, network: ifupdown }
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -42,6 +45,7 @@ jobs:
       - name: Debian 13 end-to-end test
         env:
           XNAS_VM_MEMORY: ${{ matrix.memory }}
+          XNAS_VM_NETWORK: ${{ matrix.network }}
           XNAS_VM_PREPARE: test/source.sh
           BRANCH: ${{ github.ref_name }}
           XNAS_IMAGE: 'mirror.gcr.io/library/busybox:stable public.ecr.aws/docker/library/busybox:stable busybox:stable'

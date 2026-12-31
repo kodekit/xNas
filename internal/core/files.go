@@ -76,8 +76,8 @@ func rel(p string) (string, error) {
 	if c == "" {
 		return ".", nil
 	}
-	if first, _, _ := strings.Cut(c, "/"); first == binDir {
-		return "", bad("use the recycle bin page for deleted files")
+	if first, _, _ := strings.Cut(c, "/"); isBin(first) {
+		return "", bad("open Deleted files to see this folder")
 	}
 	return c, nil
 }
@@ -91,7 +91,7 @@ func relItem(p string) (string, error) {
 }
 
 func fileName(n string) error {
-	if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00") || len(n) > 255 || !utf8.ValidString(n) || !plainText(n, 255) || n == binDir {
+	if n == "" || n == "." || n == ".." || strings.ContainsAny(n, "/\x00") || len(n) > 255 || !utf8.ValidString(n) || !plainText(n, 255) || isBin(n) {
 		return bad("that name is not allowed")
 	}
 	return nil
@@ -174,7 +174,7 @@ func (c *Core) listFiles(r *http.Request) (any, error) {
 	nc := nameCache{map[uint32]string{}, map[uint32]string{}}
 	out := []entry{}
 	for _, de := range des {
-		if p == "." && de.Name() == binDir || strings.HasPrefix(de.Name(), ".xnas-upload-") {
+		if p == "." && isBin(de.Name()) || strings.HasPrefix(de.Name(), ".xnas-upload-") {
 			continue
 		}
 		st, err := de.Info()
@@ -523,10 +523,10 @@ func (c *Core) deleteFiles(r *http.Request, in fileReq) (any, error) {
 	if !in.Purge {
 		defer a.Close()
 		if !a.share.Bin.Enabled {
-			return nil, conflict("this share has no recycle bin; confirm permanent deletion")
+			return nil, conflict("this share does not keep deleted files; confirm permanent deletion")
 		}
 		for _, p := range ps {
-			if err := a.toBin(p, actor(r)); err != nil {
+			if err := a.discard(p, actor(r), p); err != nil {
 				return nil, fileErr(err)
 			}
 		}

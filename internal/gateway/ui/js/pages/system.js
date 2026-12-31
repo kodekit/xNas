@@ -1,13 +1,39 @@
-import { h, get, post, put, card, status, button, select, confirm, notice, empty, toast, guard, bytes, when, table, cell, facts, field, fill, add } from '../lib.js';
+import { h, get, post, put, card, status, button, select, confirm, notice, empty, toast, guard, bytes, when, table, cell, actions, facts, field, input, radios, fill, add } from '../lib.js';
 
 export async function network(ctx) {
-  const r = await get('/network');
-  if (!ctx.alive()) return;
-  const row = (i) => h('tr', {}, cell('Interface', h('b', {}, i.name), h('small', {}, i.mac)), cell('Addresses', i.addrs.length ? i.addrs.map((a) => h('div', {}, h('code', {}, a))) : '–'), cell('Link', status(i.up ? (i.speed > 0 ? `${i.speed} Mb/s` : 'Up') : 'Down', i.up ? 'ok' : 'off')), cell('Received', bytes(i.rx)), cell('Sent', bytes(i.tx)));
-  const heads = ['Interface', 'Addresses', 'Link', 'Received', 'Sent'], real = r.interfaces.filter((i) => i.physical), virt = r.interfaces.filter((i) => !i.physical);
-  add(ctx.root, ctx.head('Network', 'Read-only. A wrong address here could lock you out, so change it in Debian.'),
-    card('Ports', {}, real.length ? table(heads, real.map(row)) : empty('No physical ports')), virt.length > 0 && card('Virtual interfaces', { note: 'Docker and others' }, table(heads, virt.map(row))),
-    card('Routing', {}, facts([['Gateway', r.gateway], ['DNS servers', r.dns.join(', ')], ['Name', ctx.session.hostname]])));
+  const body = h('div', { class: 'stack' });
+  const load = async () => {
+    const r = await get('/network');
+    if (!ctx.alive()) return;
+    const mode = (i) => !i.editable ? h('span', { class: 'muted' }, i.why) : i.config.mode === 'dhcp' ? 'Automatic (DHCP)' : 'Fixed address';
+    const row = (i, port) => h('tr', {}, cell('Interface', h('b', {}, i.name), h('small', {}, i.mac)), cell('Addresses', i.addrs.length ? i.addrs.map((a) => h('div', {}, h('code', {}, a))) : '–'), port && cell('Setup', mode(i)), cell('Link', status(i.up ? (i.speed > 0 ? `${i.speed} Mb/s` : 'Up') : 'Down', i.up ? 'ok' : 'off')), cell('Received', bytes(i.rx)), cell('Sent', bytes(i.tx)), port && actions(i.editable && button('Edit', () => edit(i, r), { 'aria-label': 'Edit ' + i.name })));
+    const heads = ['Interface', 'Addresses', 'Link', 'Received', 'Sent'], isPort = (i) => i.physical || i.editable, ports = r.interfaces.filter(isPort), virt = r.interfaces.filter((i) => !isPort(i));
+    fill(body, r.error && notice('warn', r.error),
+      card('Ports', {}, ports.length ? table(['Interface', 'Addresses', 'Setup', 'Link', 'Received', 'Sent', ''], ports.map((i) => row(i, true))) : empty('No network ports', virt[0]?.why)),
+      virt.length > 0 && card('Virtual interfaces', { note: 'Docker and others' }, table(heads, virt.map((i) => row(i)))),
+      card('Routing', {}, facts([['Gateway', r.gateway], ['DNS servers', r.dns.join(', ')], ['Name', ctx.session.hostname]])));
+  };
+  const edit = async (i, r) => {
+    const v = { mode: i.config.mode };
+    const address = input(i.config.address, { placeholder: '192.168.1.10/24' }), gateway = input(i.config.gateway || (i.config.mode === 'dhcp' ? r.gateway : ''), { placeholder: '192.168.1.1' });
+    const dns = input(i.config.dns.join(', '), { placeholder: '192.168.1.1, 1.1.1.1' }), auto = h('p', { class: 'muted' }, 'Leave DNS empty to use the servers your router offers.');
+    const fixed = h('div', { class: 'cols' }, field('Address and prefix length', address, '/24 is the usual home network, 255.255.255.0.'), field('Gateway', gateway, 'Usually your router. Leave empty if another port reaches the internet.'));
+    const show = () => { fixed.hidden = v.mode === 'dhcp'; auto.hidden = v.mode !== 'dhcp'; };
+    show();
+    const ok = await dialog('Edit ' + i.name, h('div', { class: 'stack' }, radios('mode', [['dhcp', 'Automatic (DHCP)', 'The router assigns the address'], ['static', 'Fixed address', 'Pick one outside the range your router assigns']], v.mode, (m) => { v.mode = m; show(); }), fixed, field('DNS servers', dns, 'Up to three, separated by commas.'), auto,
+      notice('info', 'Connections to this port are interrupted for a few seconds. You then have 2 minutes to confirm the change. Otherwise the previous settings return by themselves.')), {
+      wide: true, ok: 'Apply', submit: () => put('/network/' + encodeURIComponent(i.name), { mode: v.mode, address: address.value.trim(), gateway: gateway.value.trim(), dns: dns.value.split(/[\s,]+/).filter(Boolean) }),
+    });
+    if (!ok) return;
+    const ip = address.value.trim().split('/')[0];
+    if (v.mode === 'static' && ip !== i.config.address.split('/')[0]) {
+      const to = `https://${ip}${location.port ? ':' + location.port : ''}/network`;
+      await dialog('Continue at the new address', h('div', { class: 'stack' }, h('p', {}, 'Wait a few seconds, then open ', h('a', { href: to, target: '_blank', rel: 'noopener' }, to), ', sign in and choose “Keep settings”.'), h('p', {}, 'If that page does not open, do nothing. The previous settings return after 2 minutes.')), { view: true });
+    } else toast(v.mode === 'dhcp' ? 'Applying. If the address changes, look it up in your router.' : 'Applying the new settings');
+  };
+  add(ctx.root, ctx.head('Network', 'Addresses, gateway and DNS servers', button('Refresh', (e) => guard(load, e.currentTarget), { icon: 'sync' })), body);
+  await load();
+  ctx.every(5000, () => { if (!document.querySelector('dialog')) load().catch(() => {}); });
 }
 
 const sources = [['audit', 'Activity'], ['xnas', 'xNas'], ['smb', 'SMB'], ['nfs', 'NFS'], ['docker', 'Docker'], ['kernel', 'Kernel'], ['system', 'System warnings']];

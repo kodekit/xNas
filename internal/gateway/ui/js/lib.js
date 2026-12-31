@@ -252,7 +252,7 @@ export function dialog(title, body, o = {}) {
       },
       h('header', {}, h('h2', {}, title), iconButton('close', 'Close', () => d.close())),
       h('div', { class: 'dialog-body' }, body),
-      h('footer', {}, err, h('div', { class: 'spacer' }), button(o.view ? 'Close' : 'Cancel', () => d.close()), o.view ? null : ok)));
+      h('footer', {}, err, h('div', { class: 'spacer' }), button(o.cancel || (o.view ? 'Close' : 'Cancel'), () => d.close()), o.view ? null : ok)));
     const sync = () => { if (o.valid) ok.disabled = !o.valid(); };
     d.addEventListener('input', sync);
     d.addEventListener('close', () => { o.closed?.(); d.remove(); resolve(result); });

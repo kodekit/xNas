@@ -16,7 +16,7 @@ export default async function (ctx) {
   const addr = location.hostname;
   const row = (s) => {
     const more = iconButton('more', 'Actions for ' + s.name, () => menu(more, [
-      { label: 'Open files', run: () => ctx.go('/files/' + s.id) }, { label: 'Edit', run: () => edit(s) },
+      { label: 'Open files', run: () => ctx.go('/files/' + s.id) }, s.online && { label: 'Deleted files', run: () => ctx.go('/deleted/' + s.id) }, { label: 'Edit', run: () => edit(s) },
       { label: 'Repair permissions', run: async () => { if (await confirm('Repair permissions on ' + s.name + '?', 'Every file in the share becomes readable and writable for its users. Use this for folders that existed before xNas.', 'Repair', false)) guard(async () => follow(await post(`/shares/${s.id}/permissions`))); } },
       '-', { label: 'Stop sharing', danger: true, run: async () => { if (await confirm(`Stop sharing ${s.name}?`, ['Network access ends at once. The files stay on the disk in:', h('code', {}, s.path)], 'Stop sharing', true, () => del('/shares/' + s.id))) load(); } },
     ]));
@@ -36,12 +36,12 @@ export default async function (ctx) {
     const rights = users.map((u) => { const cur = s?.users.find((x) => x.name === u.name); return { name: u.name, el: select([['', 'No access'], ['r', 'Read only'], ['w', 'Read and write']], cur ? (cur.write ? 'w' : 'r') : '', { 'aria-label': 'Access for ' + u.name }) }; });
     const clients = h('textarea', { rows: 3, spellcheck: false, placeholder: '192.168.1.0/24\n192.168.1.20 ro' }, (s?.clients || []).map((c) => c.net + (c.write ? '' : ' ro')).join('\n'));
     const smbBox = h('div', { class: 'sub' }, users.length ? rights.map((x) => h('div', { class: 'inline between' }, h('span', {}, x.name), x.el)) : h('p', { class: 'muted' }, 'No users yet. ', h('a', { href: '/users', onclick: () => document.querySelector('dialog')?.close() }, 'Add a user first.')));
-    const nfsBox = h('div', { class: 'sub stack' }, field('Allowed addresses', clients, 'One address or network per line. Add “ro” for read only.'), notice('warn', 'NFS trusts the client address, not a password. Files deleted over NFS skip the recycle bin.'));
+    const nfsBox = h('div', { class: 'sub stack' }, field('Allowed addresses', clients, 'One address or network per line. Add “ro” for read only.'), notice('warn', 'NFS trusts the client address, not a password. Files deleted over NFS are gone at once.'));
     const b = s?.bin || { enabled: true, days: 30, maxGB: 50, exclude: ['*.tmp', '~$*', '.DS_Store', '._*'] };
     const days = input(b.days, { type: 'number', min: 1, max: 3650 }), max = input(b.maxGB, { type: 'number', min: 0 }), ex = input((b.exclude || []).join(', '));
-    const binBox = h('div', { class: 'sub stack' }, h('div', { class: 'cols' }, field('Keep for (days)', days), field('Size limit (GB)', max, '0 means no limit.')), field('Never keep', ex, 'File patterns, separated by commas.'));
+    const binBox = h('div', { class: 'sub stack' }, h('div', { class: 'cols' }, field('Remove after (days)', days), field('Size limit (GB)', max, '0 means no limit.')), field('Never keep', ex, 'File patterns, separated by commas.'));
     const tog = (label, on, box, hint) => { const c = check(label, on, (v) => { box.hidden = !v; }, hint); box.hidden = !on; return c; };
-    const smb = tog('SMB', s ? s.smb : true, smbBox, 'For macOS, Windows, Linux and phones'), nfs = tog('NFS', !!s?.nfs, nfsBox, 'For Linux servers and media players'), bin = tog('Recycle bin', b.enabled, binBox, 'Keeps files deleted over SMB or in the file manager');
+    const smb = tog('SMB', s ? s.smb : true, smbBox, 'For macOS, Windows, Linux and phones'), nfs = tog('NFS', !!s?.nfs, nfsBox, 'For Linux servers and media players'), bin = tog('Keep deleted files', b.enabled, binBox, 'In the hidden folder .recycle inside this share');
     const ok = await dialog(s ? 'Edit ' + s.name : 'Create share', h('div', { class: 'stack' }, field('Name', name), field('Description', desc),
       !s && h('div', { class: 'cols' }, field('Store on', where), field('Folder', dir)), smb, smbBox, nfs, nfsBox, bin, binBox), {
       wide: true, ok: s ? 'Save' : 'Create share', submit: () => {

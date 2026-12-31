@@ -243,7 +243,7 @@ func snapraidConfig(a *Array, s *State) string {
 	for _, d := range a.Data {
 		fmt.Fprintf(&b, "data %s %s/pool/\n", d.Name, s.disk(d.Disk).mount())
 	}
-	b.WriteString("autosave 500\nexclude *.unrecoverable\nexclude .xnas-bin/\nexclude .xnas-upload-*\nexclude /lost+found/\n")
+	b.WriteString("autosave 500\nexclude *.unrecoverable\nexclude .recycle/\nexclude .xnas-bin/\nexclude .xnas-upload-*\nexclude /lost+found/\n")
 	return b.String()
 }
 

@@ -5,7 +5,7 @@ import disks from './pages/disks.js';
 import pools from './pages/pools.js';
 import files from './pages/files.js';
 import shares from './pages/shares.js';
-import bin from './pages/bin.js';
+import deleted from './pages/deleted.js';
 import sync from './pages/sync.js';
 import docker from './pages/docker.js';
 import users from './pages/users.js';
@@ -13,12 +13,14 @@ import { network, logs, settings } from './pages/system.js';
 
 const nav = [
   ['', [['', 'Dashboard', 'home', dashboard]]],
-  ['Storage', [['disks', 'Disks', 'disk', disks], ['pools', 'Pools and parity', 'layers', pools]]],
-  ['Files', [['files', 'Files', 'folder', files], ['shares', 'Shares', 'share', shares], ['bin', 'Recycle bin', 'trash', bin]]],
-  ['Services', [['sync', 'Sync tasks', 'sync', sync], ['docker', 'Docker', 'box', docker]]],
+  ['Storage', [['disks', 'Disks', 'disk', disks], ['pools', 'Pools', 'layers', pools]]],
+  ['Files', [['files', 'Files', 'folder', files], ['shares', 'Shares', 'share', shares]]],
+  ['Services', [['sync', 'Sync', 'sync', sync], ['docker', 'Docker', 'box', docker]]],
   ['System', [['users', 'Users', 'users', users], ['network', 'Network', 'net', network], ['logs', 'Logs', 'log', logs], ['settings', 'Settings', 'gear', settings]]],
 ];
 const pages = new Map(nav.flatMap(([, l]) => l.map((i) => [i[0], i])));
+// Opened from a share, so not in the menu.
+const inner = { deleted: ['files', 'Deleted files', 'trash', deleted] };
 
 let session, view, cleanup, pulse = { alerts: [], running: [] };
 
@@ -57,12 +59,12 @@ function shell() {
 export function render() {
   if (!session?.user) return;
   const [id = '', ...rest] = location.pathname.slice(1).split('/').map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
-  const page = pages.get(id);
+  const page = pages.get(id) || inner[id];
   if (!page) return go('/', true);
   cleanup?.();
   cleanup = null;
   document.body.classList.remove('nav-open');
-  document.querySelectorAll('.side a[data-page]').forEach((a) => a.dataset.page === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('.side a[data-page]').forEach((a) => a.dataset.page === page[0] ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   document.title = `${page[1]} · ${session.hostname} · xNas`;
   const root = h('div', { class: 'content' });
   view.replaceChildren(root);
@@ -91,7 +93,19 @@ async function beat() {
   if (bell) { bell.dataset.count = pulse.alerts.length || ''; bell.classList.toggle('has', pulse.alerts.length > 0); bell.setAttribute('aria-label', `Alerts (${pulse.alerts.length})`); }
   const pill = document.getElementById('jobs-pill');
   if (pill) { pill.hidden = !pulse.running.length; pill.replaceChildren(h('i', { class: 'spin' }), pulse.running.length === 1 ? pulse.running[0].title : `${pulse.running.length} jobs running`); }
+  if (pulse.network && !document.querySelector('dialog')) keepNetwork();
   document.dispatchEvent(new CustomEvent('pulse', { detail: pulse }));
+}
+
+// A network change is undone by the server unless somebody who can still reach it says so.
+async function keepNetwork() {
+  const left = h('b', {}), draw = () => { left.textContent = pulse.network ? `${pulse.network.left} seconds` : 'a moment'; };
+  draw();
+  document.addEventListener('pulse', draw);
+  const keep = await dialog('Keep the new network settings?', h('div', { class: 'stack' }, h('p', {}, `You can reach xNas with the new settings of ${pulse.network.iface}.`), h('p', {}, 'Without an answer, the previous settings return in ', left, '.')), { ok: 'Keep settings', cancel: 'Undo now', submit: () => post('/network/keep') });
+  document.removeEventListener('pulse', draw);
+  if (keep) toast('Network settings kept');
+  else if (pulse.network) { pulse.network = null; if (await guard(() => post('/network/undo')) !== undefined) toast('The previous settings are coming back'); }
 }
 
 function showAlerts() {

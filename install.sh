@@ -10,7 +10,7 @@ units=/etc/systemd/system
 say() { printf '%s\n' "$*"; }
 die() { printf 'xnas: %s\n' "$*" >&2; exit 1; }
 
-[ "$(id -u)" = 0 ] || die "run this script with sudo"
+[ "$(id -u)" = 0 ] || die "run this script as root (with sudo, or after su -)"
 [ -d /run/systemd/system ] || die "systemd is required"
 
 uninstall() {
@@ -88,5 +88,12 @@ systemctl start xnas-daily.timer
 
 ip=$(hostname -I 2>/dev/null | cut -d' ' -f1)
 say ""
+if ! systemctl is-active -q nfs-server; then
+    if systemd-detect-virt --container --quiet; then
+        say "NFS cannot start in this container. SMB is not affected. For NFS and direct disk access, use a virtual machine."
+    else
+        say "The NFS server did not start. SMB is not affected. See: journalctl -u nfs-server"
+    fi
+fi
 say "xNas $(xnas version) is running at https://${ip:-this-server}:8443"
 if code=$(xnas setup-code 2>/dev/null); then say "Setup code: $code"; fi

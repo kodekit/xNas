@@ -42,6 +42,6 @@ export default async function (ctx) {
     const c = h('textarea', { rows: 10, spellcheck: false, placeholder: '[gdrive]\ntype = drive\n…' });
     if (await dialog('rclone configuration', h('div', { class: 'stack' }, field('Contents of rclone.conf', c, 'This replaces the stored file. It holds access tokens, so xNas never shows it again.')), { submit: () => put('/rclone', { config: c.value }), wide: true })) load();
   };
-  add(ctx.root, ctx.head('Sync tasks', 'Copies that run on a schedule', button('New task', () => edit(null), { icon: 'plus', kind: 'primary' })), body);
+  add(ctx.root, ctx.head('Sync', 'Copies that run on a schedule', button('New task', () => edit(null), { icon: 'plus', kind: 'primary' })), body);
   await load();
 }

@@ -354,7 +354,7 @@ func (c *Core) pulse(r *http.Request) (any, error) {
 	}
 	c.met.mu.Lock()
 	defer c.met.mu.Unlock()
-	return map[string]any{"alerts": c.alerts(), "running": run, "history": c.met.hist, "memUsed": c.met.memUsed, "memTotal": c.met.memTotal, "uptime": uptime()}, nil
+	return map[string]any{"alerts": c.alerts(), "running": run, "network": c.net.waiting(), "history": c.met.hist, "memUsed": c.met.memUsed, "memTotal": c.met.memTotal, "uptime": uptime()}, nil
 }
 
 func (c *Core) serviceAction(r *http.Request) (any, error) {
@@ -385,15 +385,18 @@ func (c *Core) network(r *http.Request) (any, error) {
 		return nil, err
 	}
 	type iface struct {
-		Name     string   `json:"name"`
-		MAC      string   `json:"mac"`
-		MTU      int      `json:"mtu"`
-		Up       bool     `json:"up"`
-		Speed    int      `json:"speed"`
-		Addrs    []string `json:"addrs"`
-		Physical bool     `json:"physical"`
-		Rx       uint64   `json:"rx"`
-		Tx       uint64   `json:"tx"`
+		Name     string    `json:"name"`
+		MAC      string    `json:"mac"`
+		MTU      int       `json:"mtu"`
+		Up       bool      `json:"up"`
+		Speed    int       `json:"speed"`
+		Addrs    []string  `json:"addrs"`
+		Physical bool      `json:"physical"`
+		Rx       uint64    `json:"rx"`
+		Tx       uint64    `json:"tx"`
+		Editable bool      `json:"editable"`
+		Why      string    `json:"why"` // why it cannot be edited
+		Config   netConfig `json:"config"`
 	}
 	out := []iface{}
 	for _, i := range ifs {
@@ -410,6 +413,8 @@ func (c *Core) network(r *http.Request) (any, error) {
 		for _, a := range as {
 			v.Addrs = append(v.Addrs, a.String())
 		}
+		_, v.Config, v.Why = netManager(&i)
+		v.Editable = v.Why == ""
 		out = append(out, v)
 	}
 	gw := ""
@@ -422,14 +427,7 @@ func (c *Core) network(r *http.Request) (any, error) {
 			break
 		}
 	}
-	dns := []string{}
-	b, _ = os.ReadFile("/etc/resolv.conf")
-	for _, l := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(l); len(f) > 1 && f[0] == "nameserver" {
-			dns = append(dns, f[1])
-		}
-	}
-	return map[string]any{"interfaces": out, "gateway": gw, "dns": dns}, nil
+	return map[string]any{"interfaces": out, "gateway": gw, "dns": resolvers(), "error": c.net.lastError()}, nil
 }
 
 var logSources = map[string][]string{

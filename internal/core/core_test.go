@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -112,7 +113,7 @@ func TestStateValidation(t *testing.T) {
 		"path escape":             func(s *State) { s.Shares[0].Dir = "../.." },
 		"whole disk":              func(s *State) { s.Shares[0].Dir = "." },
 		"quote in path":           func(s *State) { s.Shares[0].Dir = `a"b` },
-		"bin as share":            func(s *State) { s.Shares[0].Dir = "shares/.xnas-bin" },
+		"bin as share":            func(s *State) { s.Shares[0].Dir = "shares/.recycle" },
 		"reserved share":          func(s *State) { s.Shares[0].Name = "Global" },
 		"guest share":             func(s *State) { s.Shares[0].Users = nil },
 		"unknown user":            func(s *State) { s.Shares[0].Users[0].Name = "root" },
@@ -144,7 +145,7 @@ func TestGeneratedConfig(t *testing.T) {
 	s := sampleState()
 	on, off := map[string]bool{"photos-1": true}, map[string]bool{}
 	smb := smbConfig(s, on)
-	for _, w := range []string{"[Photos]", "path = /srv/xnas/disks/media-1/shares/Photos", "valid users = maria sam", "write list = maria\n", "guest ok = no", "recycle:repository = .xnas-bin/smb/%U"} {
+	for _, w := range []string{"[Photos]", "path = /srv/xnas/disks/media-1/shares/Photos", "valid users = maria sam", "write list = maria\n", "guest ok = no", "recycle:repository = .recycle/%U"} {
 		if !strings.Contains(smb, w) {
 			t.Errorf("smb config lacks %q", w)
 		}
@@ -186,14 +187,14 @@ func TestPaths(t *testing.T) {
 			t.Errorf("rel(%q) = %q, %v", in, got, err)
 		}
 	}
-	for _, in := range []string{".xnas-bin/web", "a/../.xnas-bin", "x\x00y"} {
+	for _, in := range []string{".recycle/a", ".xnas-bin", "a/../.recycle", "x\x00y"} {
 		if _, err := rel(in); err == nil {
 			t.Errorf("rel(%q) accepted", in)
 		}
 	}
-	for _, id := range []string{"web/../../x", "web", "smb/u", "/web/a", "web/a/b", "smb/../web/x"} {
-		if _, _, err := binPath(id); err == nil {
-			t.Errorf("binPath(%q) accepted", id)
+	for _, id := range []string{"a/../../x", "a", "/a/b", "a/../b/x", "a/b/", ""} {
+		if _, err := binID(id); err == nil {
+			t.Errorf("binID(%q) accepted", id)
 		}
 	}
 }
@@ -212,40 +213,91 @@ func TestSymlinkCannotEscape(t *testing.T) {
 	}
 }
 
-func TestRecycleBin(t *testing.T) {
+func TestDeletedFiles(t *testing.T) {
 	a := testArea(t)
-	a.MkdirAll("docs/sub", 0o755)
-	a.WriteFile("docs/sub/a.txt", []byte("hello"), 0o644)
+	a.share.Bin = BinPolicy{Enabled: true, Days: 30}
+	put := func(p string) {
+		t.Helper()
+		if err := errors.Join(a.MkdirAll(filepath.Dir(p), 0o755), a.WriteFile(p, []byte("hello"), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	del := func(p string) {
+		t.Helper()
+		if err := a.discard(p, "admin", p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has := func(p string) bool { _, err := a.Lstat(p); return err == nil }
+	put("docs/sub/a.txt")
 	old := time.Now().AddDate(-1, 0, 0)
 	a.Chtimes("docs/sub/a.txt", old, old)
-	if err := a.toBin("docs/sub", "admin"); err != nil {
+	del("docs/sub")
+	put("docs/b.txt")
+	del("docs/b.txt")
+	put("docs/b.txt")
+	del("docs/b.txt")
+	put("docs/b.txt/c.txt") // a folder with the name of a deleted file
+	del("docs/b.txt/c.txt")
+	put(binDir + "/maria/x/d.txt")
+	put(binDir + "/note.txt") // not written by xNas or Samba
+	for _, p := range []string{"admin/docs/sub/a.txt", "admin/docs/b.txt", "admin/docs/Copy #1 of b.txt"} {
+		if !has(binDir + "/" + p) {
+			t.Errorf("%s is missing", p)
+		}
+	}
+	if n, err := a.expire(time.Now()); n != 0 || err != nil {
+		t.Errorf("fresh deletions expired: %d %v", n, err)
+	}
+	top, err := a.binEntries("")
+	if err != nil || len(top) != 3 {
+		t.Fatalf("%v %+v", err, top)
+	}
+	in, _ := a.binEntries("admin/docs")
+	if len(in) != 3 || in[0].By != "admin" || !strings.HasPrefix(in[0].Path, "docs/") {
+		t.Errorf("%+v", in)
+	}
+	// Restoring a folder merges, and never overwrites.
+	a.Remove("docs/b.txt")
+	put("docs/b.txt")
+	n, failed := a.restore(binDir+"/admin/docs", "docs")
+	if n != 2 || len(failed) != 1 || !has("docs/sub/a.txt") || !has(binDir+"/admin/docs/b.txt") {
+		t.Errorf("restored %d, failed %v", n, failed)
+	}
+	if n, err := a.expire(time.Now().AddDate(0, 0, 31)); n != 3 || err != nil {
+		t.Errorf("expired %d %v", n, err)
+	}
+	if has(binDir+"/admin") || has(binDir+"/maria") || !has(binDir+"/note.txt") {
+		t.Error("wrong files after expiry")
+	}
+}
+
+func TestUpgradeBin(t *testing.T) {
+	a := testArea(t)
+	a.share.Bin = BinPolicy{Enabled: true, Days: 30}
+	a.MkdirAll(oldBinDir+"/web/1-a", 0o755)
+	a.WriteFile(oldBinDir+"/web/1-a/item", []byte("w"), 0o644)
+	a.WriteFile(oldBinDir+"/web/1-a/meta.json", []byte(`{"path":"Trips/w.txt","by":"admin"}`), 0o600)
+	a.MkdirAll(oldBinDir+"/web/2-b/item", 0o755) // metadata lost
+	a.WriteFile(oldBinDir+"/web/2-b/item/k", []byte("k"), 0o644)
+	a.MkdirAll(oldBinDir+"/smb/maria/x", 0o755)
+	a.WriteFile(oldBinDir+"/smb/maria/x/s.txt", []byte("s"), 0o644)
+	if err := a.upgradeBin(); err != nil {
 		t.Fatal(err)
 	}
-	a.MkdirAll(binDir+"/smb/maria/x", 0o755)
-	a.WriteFile(binDir+"/smb/maria/x/b.txt", []byte("bb"), 0o644)
-	items, err := a.binItems()
-	if err != nil || len(items) != 2 {
-		t.Fatalf("%v %+v", err, items)
-	}
-	for _, i := range items {
-		if i.Path != "docs/sub" && i.Path != "x/b.txt" {
-			t.Errorf("original path lost: %+v", i)
-		}
-		if time.Since(i.Deleted) > time.Minute {
-			t.Errorf("an old file would expire at once: %+v", i)
-		}
-		if err := a.purge(i.ID); err != nil {
+	for _, p := range []string{"admin/Trips/w.txt", "unknown/recovered-2-b/k", "maria/x/s.txt"} {
+		if _, err := a.Lstat(binDir + "/" + p); err != nil {
 			t.Error(err)
 		}
 	}
-	if items, _ = a.binItems(); len(items) != 0 {
-		t.Errorf("left after purge: %+v", items)
+	if a.isDir(oldBinDir) {
+		t.Error("the old folder is still there")
 	}
 }
 
 func TestRetention(t *testing.T) {
 	now := time.Now()
-	items := []binItem{{ID: "new", Size: 1 << 30, Deleted: now}, {ID: "mid", Size: 1 << 30, Deleted: now.Add(-time.Hour)}, {ID: "old", Size: 1, Deleted: now.AddDate(0, 0, -31)}}
+	items := []binEntry{{ID: "new", Size: 1 << 30, Deleted: now}, {ID: "mid", Size: 1 << 30, Deleted: now.Add(-time.Hour)}, {ID: "old", Size: 1, Deleted: now.AddDate(0, 0, -31)}}
 	ids := func(p BinPolicy) (s string) {
 		for _, i := range expired(items, p, now) {
 			s += i.ID + " "
@@ -411,5 +463,90 @@ func TestEmptyListsAreNotNull(t *testing.T) {
 		if !strings.Contains(b.String(), w) {
 			t.Errorf("%s missing in %s", w, b.String())
 		}
+	}
+}
+
+func TestNetConfig(t *testing.T) {
+	ok := netConfig{Mode: "static", Address: "192.168.1.10/24", Gateway: "192.168.1.1", DNS: []string{"1.1.1.1", "2606:4700::1111"}}
+	if err := ok.check(); err != nil {
+		t.Error(err)
+	}
+	for name, n := range map[string]netConfig{
+		"no prefix":        {Mode: "static", Address: "192.168.1.10"},
+		"network address":  {Mode: "static", Address: "192.168.1.0/24"},
+		"broadcast":        {Mode: "static", Address: "192.168.1.255/24"},
+		"loopback":         {Mode: "static", Address: "127.0.0.2/8"},
+		"IPv6":             {Mode: "static", Address: "fd00::1/64"},
+		"foreign gateway":  {Mode: "static", Address: "192.168.1.10/24", Gateway: "10.0.0.1", DNS: []string{"1.1.1.1"}},
+		"gateway is self":  {Mode: "static", Address: "192.168.1.10/24", Gateway: "192.168.1.10", DNS: []string{"1.1.1.1"}},
+		"gateway, no DNS":  {Mode: "static", Address: "192.168.1.10/24", Gateway: "192.168.1.1"},
+		"injected DNS":     {Mode: "dhcp", DNS: []string{"1.1.1.1\nup rm"}},
+		"injected address": {Mode: "static", Address: "192.168.1.10/24\n up reboot"},
+		"mode":             {Mode: "manual"},
+	} {
+		if n.check() == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+}
+
+func TestIfupdown(t *testing.T) {
+	const in = `# The primary network interface
+source /etc/network/interfaces.d/*
+
+auto lo
+iface lo inet loopback
+
+allow-hotplug ens18
+iface ens18 inet dhcp
+# IPv6
+iface ens18 inet6 auto
+
+auto br0
+iface br0 inet static
+    address 10.0.0.2
+    netmask 255.255.255.0
+    gateway 10.0.0.1
+    bridge-ports ens19
+
+`
+	st := netConfig{Mode: "static", Address: "10.0.0.9/24", Gateway: "10.0.0.1", DNS: []string{"9.9.9.9"}}
+	out, err := setIfupdown(in, "ens18", st)
+	if want := strings.Replace(in, "iface ens18 inet dhcp\n", "iface ens18 inet static\n    address 10.0.0.9/24\n    gateway 10.0.0.1\n    dns-nameservers 9.9.9.9\n", 1); err != nil || strings.TrimSpace(out) != strings.TrimSpace(want) {
+		t.Errorf("%v\n%s", err, out)
+	}
+	if back, _ := setIfupdown(out, "ens18", netConfig{Mode: "dhcp"}); strings.TrimSpace(back) != strings.TrimSpace(in) {
+		t.Errorf("back to DHCP:\n%s", back)
+	}
+	out, _ = setIfupdown(in, "br0", netConfig{Mode: "dhcp"})
+	if !strings.Contains(out, "iface br0 inet dhcp\n    bridge-ports ens19\n") || strings.Contains(out, "netmask") {
+		t.Errorf("bridge:\n%s", out)
+	}
+	if out, _ = setIfupdown(in, "ens20", st); !strings.HasPrefix(out, strings.TrimRight(in, "\n")) || !strings.Contains(out, "\nauto ens20\niface ens20 inet static\n") {
+		t.Errorf("new interface:\n%s", out)
+	}
+	lines := strings.Split(in, "\n")
+	from, to, m, _ := ifStanza(lines, "br0")
+	if n := ifOptions(lines[from+1 : to]); m != "static" || n.Address != "10.0.0.2/24" || n.Gateway != "10.0.0.1" {
+		t.Errorf("%s %+v", m, n)
+	}
+	if _, err := setIfupdown(in+"iface br0 inet static\n address 10.0.0.3/24\n", "br0", st); err == nil {
+		t.Error("an interface with two addresses was edited")
+	}
+}
+
+func TestNetworkd(t *testing.T) {
+	old := "[Match]\nName=eth0\n[Link]\nMTUBytes=1400\n[Network]\nDHCP=yes\nAddress=10.0.0.5/24\nAddress=fd00::5/64\n[Route]\nDestination=0.0.0.0/0\nGateway=10.0.0.1\n"
+	got := networkdConfig("eth0", netConfig{Mode: "static", Address: "10.0.0.9/24", Gateway: "10.0.0.2", DNS: []string{"9.9.9.9"}}, old)
+	for _, w := range []string{"MTUBytes=1400", "DHCP=ipv6", "Address=fd00::5/64", "Address=10.0.0.9/24", "Gateway=10.0.0.2", "DNS=9.9.9.9", "[DHCPv6]\nUseDNS=no"} {
+		if !strings.Contains(got, w+"\n") {
+			t.Errorf("%s is missing in\n%s", w, got)
+		}
+	}
+	if strings.Contains(got, "10.0.0.5") || strings.Contains(got, "10.0.0.1\n") {
+		t.Errorf("old IPv4 settings stayed:\n%s", got)
+	}
+	if s := markedLines("a\nold # xNas\nb\n", "new"); s != "a\nb\nnew # xNas\n" {
+		t.Errorf("%q", s)
 	}
 }
